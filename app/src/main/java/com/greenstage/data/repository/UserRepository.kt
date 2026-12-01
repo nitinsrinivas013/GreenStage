@@ -10,4 +10,21 @@ interface UserRepository {
         name: String,
         interests: List<String>
     ): Result<Unit>
+
+    suspend fun updateStudentPreferences(
+        department: String,
+        academicYear: String,
+        interests: List<String>,
+        onboardingCompleted: Boolean,
+        personalisedRecommendationsEnabled: Boolean,
+        recommendationNotificationsEnabled: Boolean,
+        eventRemindersEnabled: Boolean
+    ): Result<Unit>
+
+    suspend fun recordRecommendationSignal(
+        eventId: String,
+        isInterested: Boolean
+    ): Result<Unit>
+
+    suspend fun updateFcmToken(token: String): Result<Unit>
 }

@@ -6,13 +6,6 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import com.greenstage.app.ui.theme.GreenStageTheme
 import com.greenstage.navigation.AppNavigation
 
@@ -35,7 +28,16 @@ class MainActivity : ComponentActivity() {
                     communityRepository = app.communityRepository,
                     eventRepository = app.eventRepository,
                     registrationRepository = app.registrationRepository,
-                    bookmarkRepository = app.bookmarkRepository
+                    bookmarkRepository = app.bookmarkRepository,
+                    verificationRepository = app.verificationRepository,
+                    moderationRepository = app.moderationRepository,
+                    feedbackRepository = app.feedbackRepository,
+                    certificateRepository = app.certificateRepository,
+                    teamRepository = app.teamRepository,
+                    announcementRepository = app.announcementRepository,
+                    notificationRepository = app.notificationRepository,
+                    eventAiService = app.eventAiService,
+                    recommendationEngine = app.recommendationEngine
                 )
             }
         }

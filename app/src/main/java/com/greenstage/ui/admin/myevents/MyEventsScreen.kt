@@ -67,6 +67,7 @@ fun MyEventsScreen(
     viewModel: MyEventsViewModel,
     onCreateEventClick: () -> Unit,
     onEventClick: (String) -> Unit = {},
+    onEditEventClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -260,11 +261,11 @@ private fun AdminEventCardItem(
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (event.isPublished) SoftYellow else SoftCoral,
+                    color = com.greenstage.ui.components.approvalColor(event.approvalStatus.name),
                     modifier = Modifier.border(2.dp, Outline, RoundedCornerShape(50))
                 ) {
                     Text(
-                        text = if (event.isPublished) "PUBLISHED" else "DRAFT",
+                        text = event.approvalStatus.label.uppercase(),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = OnSurfaceCard,

@@ -2,5 +2,6 @@ package com.greenstage.data.model
 
 enum class AccountType {
     STUDENT,
-    ADMIN
+    ADMIN,
+    UNIVERSITY_ADMIN
 }

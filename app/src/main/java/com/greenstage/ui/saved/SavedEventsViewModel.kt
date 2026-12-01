@@ -82,6 +82,13 @@ class SavedEventsViewModel(
         }
     }
 
+    fun registerFromSaved(eventId: String) {
+        viewModelScope.launch {
+            registrationRepository.registerForEvent(eventId)
+            loadSavedEvents()
+        }
+    }
+
     class Factory(
         private val bookmarkRepository: BookmarkRepository,
         private val registrationRepository: RegistrationRepository,

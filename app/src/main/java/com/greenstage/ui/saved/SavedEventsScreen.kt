@@ -172,7 +172,9 @@ fun SavedEventsScreen(
                                 SavedEventCard(
                                     event = event,
                                     isBookmarked = selectedTab == 0,
+                                    isAlreadyRegistered = state.registeredEvents.any { it.id == event.id },
                                     onViewDetails = { onEventClick(event.id) },
+                                    onRegisterDirect = { viewModel.registerFromSaved(event.id) },
                                     onAction = {
                                         if (selectedTab == 0) {
                                             viewModel.removeBookmark(event.id)
@@ -194,7 +196,9 @@ fun SavedEventsScreen(
 private fun SavedEventCard(
     event: Event,
     isBookmarked: Boolean,
+    isAlreadyRegistered: Boolean = false,
     onViewDetails: () -> Unit,
+    onRegisterDirect: () -> Unit = {},
     onAction: () -> Unit
 ) {
     val shape = RoundedCornerShape(8.dp)
@@ -238,19 +242,34 @@ private fun SavedEventCard(
                         fontSize = 14.sp
                     )
                 }
-                Button(
-                    onClick = onAction,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(2.dp, Outline),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SoftCoral,
-                        contentColor = OnSoftCoral
-                    )
-                ) {
-                    Text(
-                        if (isBookmarked) "Remove Bookmark" else "Cancel Registration",
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isBookmarked && !isAlreadyRegistered && !event.isCancelled) {
+                        Button(
+                            onClick = onRegisterDirect,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(2.dp, Outline),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Primary,
+                                contentColor = OnPrimary
+                            )
+                        ) {
+                            Text("Register", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Button(
+                        onClick = onAction,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(2.dp, Outline),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SoftCoral,
+                            contentColor = OnSoftCoral
+                        )
+                    ) {
+                        Text(
+                            if (isBookmarked) "Remove" else "Cancel",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }

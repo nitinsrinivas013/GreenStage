@@ -92,6 +92,7 @@ class FirebaseAuthRepository(
             "email" to normalizedEmail,
             "accountType" to "admin",
             "interests" to emptyList<String>(),
+            "verificationStatus" to "pending",
             "createdAt" to nowTimestamp,
             "updatedAt" to nowTimestamp
         )
@@ -101,6 +102,8 @@ class FirebaseAuthRepository(
             "description" to communityDescription.trim(),
             "category" to communityCategory.trim(),
             "createdBy" to uid,
+            "isVerified" to false,
+            "verificationStatus" to "pending",
             "createdAt" to nowTimestamp,
             "updatedAt" to nowTimestamp
         )

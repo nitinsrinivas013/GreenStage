@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.greenstage.ui.components.SearchBar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -41,6 +41,7 @@ import coil.compose.AsyncImage
 import com.greenstage.app.R
 import com.greenstage.app.ui.theme.OnPrimary
 import com.greenstage.app.ui.theme.OnSecondary
+import com.greenstage.app.ui.theme.OnSoftCoral
 import com.greenstage.app.ui.theme.OnSurfaceCard
 import com.greenstage.app.ui.theme.OnSurfaceVariant
 import com.greenstage.app.ui.theme.Outline
@@ -48,17 +49,25 @@ import com.greenstage.app.ui.theme.OutlineVariant
 import com.greenstage.app.ui.theme.PowderBlue
 import com.greenstage.app.ui.theme.Primary
 import com.greenstage.app.ui.theme.Secondary
+import com.greenstage.app.ui.theme.SoftCoral
 import com.greenstage.app.ui.theme.SoftYellow
 import com.greenstage.app.ui.theme.Surface
 import com.greenstage.app.ui.theme.SurfaceCard
+import com.greenstage.data.model.EventApprovalStatus
 import com.greenstage.data.model.ParticipantInfo
 import com.greenstage.ui.components.CategoryChip
+import com.greenstage.ui.components.DestructiveConfirmDialog
 import com.greenstage.ui.components.ErrorState
+import com.greenstage.ui.components.GreenStageButton
 import com.greenstage.ui.components.LoadingIndicator
 import com.greenstage.ui.components.OffsetShadowCard
+import com.greenstage.ui.components.SearchBar
+import com.greenstage.ui.components.StatusPill
 import com.greenstage.ui.components.StudentHeader
+import com.greenstage.ui.components.approvalColor
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 @Composable
 fun EventDetailsScreen(
@@ -66,12 +75,15 @@ fun EventDetailsScreen(
     viewModel: EventViewModel,
     onBack: () -> Unit,
     isAdmin: Boolean = false,
+    onEditEvent: (String) -> Unit = {},
+    onOpenCheckIn: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var showCancelConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(eventId) {
-        viewModel.loadEvent(eventId)
+        viewModel.loadEvent(eventId, recordView = !isAdmin)
     }
 
     Scaffold(
@@ -99,18 +111,11 @@ fun EventDetailsScreen(
                             shape = RoundedCornerShape(6.dp),
                             border = androidx.compose.foundation.BorderStroke(2.dp, Outline),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (state.isBookmarked) {
-                                    SoftYellow
-                                } else {
-                                    SurfaceCard
-                                },
+                                containerColor = if (state.isBookmarked) SoftYellow else SurfaceCard,
                                 contentColor = OnSurfaceCard
                             )
                         ) {
-                            Text(
-                                if (state.isBookmarked) "▮  Bookmarked" else "▯  Bookmark",
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text(if (state.isBookmarked) "▮  Bookmarked" else "▯  Bookmark", fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = {
@@ -126,10 +131,7 @@ fun EventDetailsScreen(
                                 contentColor = if (state.isRegistered) OnSecondary else OnPrimary
                             )
                         ) {
-                            Text(
-                                if (state.isRegistered) "✓  Registered" else "Register",
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text(if (state.isRegistered) "✓  Registered" else "Register", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -138,9 +140,7 @@ fun EventDetailsScreen(
         modifier = modifier
     ) { paddingValues ->
         when (val state = uiState) {
-            is EventUiState.Loading -> LoadingIndicator(
-                modifier = Modifier.padding(paddingValues)
-            )
+            is EventUiState.Loading -> LoadingIndicator(modifier = Modifier.padding(paddingValues))
             is EventUiState.Error -> ErrorState(
                 message = state.message,
                 onRetry = { viewModel.loadEvent(eventId) },
@@ -155,12 +155,10 @@ fun EventDetailsScreen(
                         .padding(paddingValues)
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     OffsetShadowCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(2.dp, Outline, shape),
+                        modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
                         shape = shape,
                         colors = CardDefaults.cardColors(containerColor = SurfaceCard)
                     ) {
@@ -169,11 +167,7 @@ fun EventDetailsScreen(
                                 painter = painterResource(R.drawable.green_stage_logo),
                                 contentDescription = event.title,
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(208.dp)
-                                    .background(SurfaceCard)
-                                    .padding(32.dp)
+                                modifier = Modifier.fillMaxWidth().height(190.dp).background(SurfaceCard).padding(28.dp)
                             )
                         } else {
                             AsyncImage(
@@ -182,34 +176,66 @@ fun EventDetailsScreen(
                                 contentScale = ContentScale.Crop,
                                 placeholder = painterResource(R.drawable.green_stage_logo),
                                 error = painterResource(R.drawable.green_stage_logo),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(208.dp)
+                                modifier = Modifier.fillMaxWidth().height(190.dp)
                             )
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CategoryChip(category = event.category)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CategoryChip(category = event.category)
+                            StatusPill(event.approvalStatus.label, approvalColor(event.approvalStatus.name))
+                        }
                         Text(
                             text = event.title,
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Bold
                         )
+                        event.moderationNotes?.takeIf { it.isNotBlank() }?.let { notes ->
+                            Text("Moderation Note: $notes", style = MaterialTheme.typography.bodySmall, color = Primary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (isAdmin) {
+                        OffsetShadowCard(
+                            modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
+                            shape = shape,
+                            colors = CardDefaults.cardColors(containerColor = SurfaceCard)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Organiser Controls", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    GreenStageButton("Edit Event", { onEditEvent(event.id) }, Modifier.weight(1f), SoftYellow, OnSurfaceCard)
+                                    GreenStageButton("Scan QR Check-In", { onOpenCheckIn(event.id) }, Modifier.weight(1f))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (event.approvalStatus == EventApprovalStatus.DRAFT || event.approvalStatus == EventApprovalStatus.NEEDS_CHANGES) {
+                                        GreenStageButton("Submit for Approval", { viewModel.submitEventForApproval(event.id) }, Modifier.weight(1f), PowderBlue, OnSurfaceCard)
+                                    }
+                                    if (event.certificatesEnabled) {
+                                        GreenStageButton("Issue Certificates", { viewModel.issueAllCertificates(event.id) }, Modifier.weight(1f), PowderBlue, OnSurfaceCard)
+                                    }
+                                }
+                                if (!event.isCancelled) {
+                                    GreenStageButton(
+                                        text = "Cancel Event",
+                                        onClick = { showCancelConfirm = true },
+                                        containerColor = SoftCoral,
+                                        contentColor = OnSoftCoral,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     OffsetShadowCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(2.dp, Outline, shape),
+                        modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
                         shape = shape,
                         colors = CardDefaults.cardColors(containerColor = SurfaceCard)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("⌖  Venue", style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
                                 Text(event.venue, style = MaterialTheme.typography.bodyLarge, color = OnSurfaceCard)
@@ -219,69 +245,37 @@ fun EventDetailsScreen(
                                 val locale = LocalConfiguration.current.locales[0]
                                 val dateFormat = SimpleDateFormat("MMM d, yyyy", locale)
                                 val timeFormat = SimpleDateFormat("h:mm a", locale)
-                                ScheduleColumn(
-                                    modifier = Modifier.weight(1f),
-                                    label = "Starts",
-                                    date = dateFormat.format(Date(event.startAt)),
-                                    time = timeFormat.format(Date(event.startAt))
-                                )
-                                ScheduleColumn(
-                                    modifier = Modifier.weight(1f),
-                                    label = "Ends",
-                                    date = dateFormat.format(Date(event.endAt)),
-                                    time = timeFormat.format(Date(event.endAt))
-                                )
+                                ScheduleColumn("Starts", dateFormat.format(Date(event.startAt)), timeFormat.format(Date(event.startAt)), Modifier.weight(1f))
+                                ScheduleColumn("Ends", dateFormat.format(Date(event.endAt)), timeFormat.format(Date(event.endAt)), Modifier.weight(1f))
                             }
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "About This Event",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = event.description,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Text("About This Event", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(text = event.description, style = MaterialTheme.typography.bodyLarge)
                     }
 
-                    // Admin View: Participants / Attendees Section
                     if (isAdmin) {
                         var searchQuery by remember { mutableStateOf("") }
                         val filteredParticipants = remember(state.participants, searchQuery) {
-                            if (searchQuery.isBlank()) {
-                                state.participants
-                            } else {
-                                state.participants.filter {
-                                    it.name.contains(searchQuery, ignoreCase = true) ||
+                            if (searchQuery.isBlank()) state.participants
+                            else state.participants.filter {
+                                it.name.contains(searchQuery, ignoreCase = true) ||
                                     it.email.contains(searchQuery, ignoreCase = true)
-                                }
                             }
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Event Participants",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Event Participants", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 Surface(
                                     color = PowderBlue,
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier.border(2.dp, Outline, RoundedCornerShape(50))
                                 ) {
                                     Text(
-                                        text = "${state.participants.size} Registered",
+                                        text = "${state.participants.count { it.attended }} Attended / ${state.participants.size}",
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = OnSurfaceCard,
@@ -292,9 +286,7 @@ fun EventDetailsScreen(
 
                             if (state.participants.isEmpty()) {
                                 OffsetShadowCard(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(2.dp, Outline, shape),
+                                    modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
                                     shape = shape,
                                     colors = CardDefaults.cardColors(containerColor = SurfaceCard)
                                 ) {
@@ -312,39 +304,64 @@ fun EventDetailsScreen(
                                     placeholder = "Search by name or email...",
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                ParticipantsTable(participants = filteredParticipants)
+                            }
+                        }
 
-                                if (filteredParticipants.isEmpty()) {
-                                    OffsetShadowCard(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(2.dp, Outline, shape),
-                                        shape = shape,
-                                        colors = CardDefaults.cardColors(containerColor = SurfaceCard)
-                                    ) {
-                                        Text(
-                                            text = "No participants found matching \"$searchQuery\".",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = OnSurfaceVariant,
-                                            modifier = Modifier.padding(16.dp)
-                                        )
+                        // Aggregated Feedback Summary for Organisers
+                        if (state.feedbackSummary.totalResponses > 0) {
+                            OffsetShadowCard(
+                                modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
+                                shape = shape,
+                                colors = CardDefaults.cardColors(containerColor = SurfaceCard)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Attendee Feedback (${state.feedbackSummary.totalResponses})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Overall: ★ ${String.format(Locale.US, "%.1f", state.feedbackSummary.averageOverall)} | Org: ★ ${String.format(Locale.US, "%.1f", state.feedbackSummary.averageOrganisation)} | Relevance: ★ ${String.format(Locale.US, "%.1f", state.feedbackSummary.averageRelevance)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Primary
+                                    )
+                                    state.feedbackList.forEach { fb ->
+                                        HorizontalDivider(thickness = 1.dp, color = OutlineVariant)
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("${fb.studentName} • ${fb.overallRating}★", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                                if (fb.comment.isNotBlank()) Text(fb.comment, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            TextButton(onClick = { viewModel.reportFeedback(event.id, fb.id, "Reported by organiser") }) {
+                                                Text("Report", fontSize = 11.sp, color = OnSoftCoral)
+                                            }
+                                        }
                                     }
-                                } else {
-                                    ParticipantsTable(participants = filteredParticipants)
                                 }
                             }
                         }
                     }
 
+                    state.actionSuccess?.let {
+                        Text(it, color = Primary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    }
                     state.actionError?.let { errorMsg ->
-                        Text(
-                            text = errorMsg,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        Text(errorMsg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
         }
+    }
+
+    if (showCancelConfirm) {
+        DestructiveConfirmDialog(
+            title = "Cancel Event?",
+            message = "Cancelling will unpublish this event and notify all registered students.",
+            confirmText = "Cancel Event",
+            onConfirm = {
+                viewModel.cancelEvent(eventId, "Cancelled by organiser.")
+                showCancelConfirm = false
+            },
+            onDismiss = { showCancelConfirm = false }
+        )
     }
 }
 
@@ -357,85 +374,33 @@ private fun ParticipantsTable(
     val dateFormat = SimpleDateFormat("MMM d, yyyy • h:mm a", LocalConfiguration.current.locales[0])
 
     OffsetShadowCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .border(2.dp, Outline, shape),
+        modifier = modifier.fillMaxWidth().border(2.dp, Outline, shape),
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = SurfaceCard)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Table Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Attendee",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = OnSurfaceVariant
-                )
-                Text(
-                    text = "Registered",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = OnSurfaceVariant
-                )
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Attendee", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = OnSurfaceVariant)
+                Text("Status", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = OnSurfaceVariant)
             }
             HorizontalDivider(thickness = 2.dp, color = OutlineVariant)
 
-            // Table Rows
             participants.forEachIndexed { index, participant ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = participant.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = OnSurfaceCard
-                        )
-                        Text(
-                            text = participant.email,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant
-                        )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(participant.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        Text(participant.email, style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
                     }
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = dateFormat.format(Date(participant.registeredAt)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OnSurfaceVariant
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(dateFormat.format(Date(participant.registeredAt)), style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                        StatusPill(
+                            text = if (participant.attended) "ATTENDED" else participant.status.name,
+                            backgroundColor = if (participant.attended) Secondary.copy(alpha = 0.35f) else SoftYellow
                         )
-                        Surface(
-                            color = SoftYellow,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.border(1.dp, Outline, RoundedCornerShape(50))
-                        ) {
-                            Text(
-                                text = "ATTENDEE",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                color = OnSurfaceCard,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
                 }
                 if (index < participants.size - 1) {
@@ -447,12 +412,7 @@ private fun ParticipantsTable(
 }
 
 @Composable
-private fun ScheduleColumn(
-    label: String,
-    date: String,
-    time: String,
-    modifier: Modifier = Modifier
-) {
+private fun ScheduleColumn(label: String, date: String, time: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
         Text(date, style = MaterialTheme.typography.bodyMedium, color = OnSurfaceCard)

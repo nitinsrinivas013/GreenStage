@@ -1,12 +1,19 @@
 package com.greenstage.data.source.firebase
 
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.greenstage.data.model.AccountType
 import com.greenstage.data.model.Event
+import com.greenstage.data.model.EventApprovalStatus
+import com.greenstage.data.model.NotificationType
+import com.greenstage.data.model.VerificationStatus
 import com.greenstage.data.repository.EventRepository
 import com.greenstage.data.source.firebase.FirestoreMapper.toEvent
 import com.greenstage.data.source.firebase.FirestoreMapper.toTimestamp
+import com.greenstage.data.source.firebase.FirestoreMapper.toUser
 import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
 class FirebaseEventRepository(
     private val firebaseAuth: FirebaseAuth,
@@ -29,7 +36,20 @@ class FirebaseEventRepository(
         check(event.communityId == uid) { "Event must belong to your community." }
         check(event.createdBy == uid) { "Event creator does not match authenticated user." }
 
-        val eventMap = mapOf(
+        val user = firestore.collection("users").document(uid).get().await().toUser(uid)
+            ?: error("User profile not found.")
+        check(user.verificationStatus != VerificationStatus.SUSPENDED) {
+            "Suspended organisers cannot create events."
+        }
+
+        // Enforce that client-created events start as DRAFT or SUBMITTED and unpublished
+        val safeStatus = when (event.approvalStatus) {
+            EventApprovalStatus.SUBMITTED -> EventApprovalStatus.SUBMITTED
+            else -> EventApprovalStatus.DRAFT
+        }
+        val safePublished = false
+
+        val eventMap = hashMapOf<String, Any?>(
             "title" to event.title.trim(),
             "description" to event.description.trim(),
             "category" to event.category.trim(),
@@ -41,7 +61,32 @@ class FirebaseEventRepository(
             "createdBy" to event.createdBy,
             "createdAt" to event.createdAt.toTimestamp(),
             "updatedAt" to event.updatedAt.toTimestamp(),
-            "isPublished" to event.isPublished
+            "isPublished" to safePublished,
+            "approvalStatus" to safeStatus.name,
+            "secondaryCategories" to event.secondaryCategories,
+            "tags" to event.tags,
+            "eventType" to event.eventType,
+            "targetAudience" to event.targetAudience,
+            "department" to event.department,
+            "eligibleYears" to event.eligibleYears,
+            "capacity" to event.capacity,
+            "registrationDeadline" to event.registrationDeadline?.toTimestamp(),
+            "buildingName" to event.buildingName,
+            "campusLocation" to event.campusLocation,
+            "accessibilityInfo" to event.accessibilityInfo,
+            "isTeamEvent" to event.isTeamEvent,
+            "minTeamSize" to event.minTeamSize,
+            "maxTeamSize" to event.maxTeamSize,
+            "certificatesEnabled" to event.certificatesEnabled,
+            "moderationNotes" to event.moderationNotes,
+            "moderationFlags" to event.moderationFlags,
+            "aiSummary" to event.aiSummary,
+            "aiSuggestedCategories" to event.aiSuggestedCategories,
+            "aiExtractedSkills" to event.aiExtractedSkills,
+            "viewCount" to 0L,
+            "confirmedRegistrationCount" to 0L,
+            "waitlistedRegistrationCount" to 0L,
+            "isCancelled" to false
         )
 
         firestore.collection("events").document(event.id).set(eventMap).await()
@@ -57,6 +102,7 @@ class FirebaseEventRepository(
             .await()
 
         snapshot.documents.mapNotNull { it.toEvent(it.id) }
+            .filter { !it.isCancelled }
             .sortedBy { it.startAt }
     }.recoverCatching { throwable ->
         throw Exception(FirebaseErrorMapper.map(throwable))
@@ -67,9 +113,12 @@ class FirebaseEventRepository(
         val doc = firestore.collection("events").document(eventId).get().await()
         val event = doc.toEvent(eventId) ?: error("Event not found.")
 
+        val user = firestore.collection("users").document(uid).get().await().toUser(uid)
         val isOwner = event.createdBy == uid
-        check(event.isPublished || isOwner) { "You cannot access this unpublished event." }
-
+        val isUniversityAdmin = user?.accountType == AccountType.UNIVERSITY_ADMIN
+        check(event.isPublished || isOwner || isUniversityAdmin) {
+            "You cannot access this unpublished event."
+        }
         event
     }.recoverCatching { throwable ->
         throw Exception(FirebaseErrorMapper.map(throwable))
@@ -97,7 +146,7 @@ class FirebaseEventRepository(
         check(existing.createdBy == uid) { "You do not own this event." }
         check(event.communityId == uid) { "Event community cannot be changed." }
 
-        val updates = mapOf(
+        val updates = hashMapOf<String, Any?>(
             "title" to event.title.trim(),
             "description" to event.description.trim(),
             "category" to event.category.trim(),
@@ -105,7 +154,24 @@ class FirebaseEventRepository(
             "startAt" to event.startAt.toTimestamp(),
             "endAt" to event.endAt.toTimestamp(),
             "imageUrl" to event.imageUrl,
-            "isPublished" to event.isPublished,
+            "secondaryCategories" to event.secondaryCategories,
+            "tags" to event.tags,
+            "eventType" to event.eventType,
+            "targetAudience" to event.targetAudience,
+            "department" to event.department,
+            "eligibleYears" to event.eligibleYears,
+            "capacity" to event.capacity,
+            "registrationDeadline" to event.registrationDeadline?.toTimestamp(),
+            "buildingName" to event.buildingName,
+            "campusLocation" to event.campusLocation,
+            "accessibilityInfo" to event.accessibilityInfo,
+            "isTeamEvent" to event.isTeamEvent,
+            "minTeamSize" to event.minTeamSize,
+            "maxTeamSize" to event.maxTeamSize,
+            "certificatesEnabled" to event.certificatesEnabled,
+            "aiSummary" to event.aiSummary,
+            "aiSuggestedCategories" to event.aiSuggestedCategories,
+            "aiExtractedSkills" to event.aiExtractedSkills,
             "updatedAt" to System.currentTimeMillis().toTimestamp()
         )
 
@@ -120,9 +186,7 @@ class FirebaseEventRepository(
         val docRef = firestore.collection("events").document(eventId)
         val doc = docRef.get().await()
         val existing = doc.toEvent(eventId) ?: error("Event not found.")
-
         check(existing.createdBy == uid) { "You do not own this event." }
-
         docRef.delete().await()
         Unit
     }.recoverCatching { throwable ->
@@ -134,11 +198,176 @@ class FirebaseEventRepository(
         val docRef = firestore.collection("events").document(eventId)
         val doc = docRef.get().await()
         val existing = doc.toEvent(eventId) ?: error("Event not found.")
-
         check(existing.createdBy == uid) { "You do not own this event." }
 
-        docRef.update(mapOf("isPublished" to isPublished, "updatedAt" to System.currentTimeMillis().toTimestamp())).await()
+        if (isPublished) {
+            check(
+                existing.approvalStatus == EventApprovalStatus.APPROVED ||
+                    existing.approvalStatus == EventApprovalStatus.PUBLISHED
+            ) {
+                "Event must be approved by a University Admin before publishing."
+            }
+        }
+
+        val status = if (isPublished) EventApprovalStatus.PUBLISHED else EventApprovalStatus.DRAFT
+        docRef.update(
+            mapOf(
+                "isPublished" to isPublished,
+                "approvalStatus" to status.name,
+                "updatedAt" to System.currentTimeMillis().toTimestamp()
+            )
+        ).await()
         Unit
+    }.recoverCatching { throwable ->
+        throw Exception(FirebaseErrorMapper.map(throwable))
+    }
+
+    override suspend fun submitForApproval(eventId: String): Result<Unit> = runCatching {
+        val uid = currentUid()
+        val docRef = firestore.collection("events").document(eventId)
+        val existing = docRef.get().await().toEvent(eventId) ?: error("Event not found.")
+        check(existing.createdBy == uid) { "You do not own this event." }
+
+        docRef.update(
+            mapOf(
+                "approvalStatus" to EventApprovalStatus.SUBMITTED.name,
+                "isPublished" to false,
+                "updatedAt" to System.currentTimeMillis().toTimestamp()
+            )
+        ).await()
+        Unit
+    }.recoverCatching { throwable ->
+        throw Exception(FirebaseErrorMapper.map(throwable))
+    }
+
+    override suspend fun getPendingReviewEvents(): Result<List<Event>> = runCatching {
+        val uid = currentUid()
+        val user = firestore.collection("users").document(uid).get().await().toUser(uid)
+        check(user?.accountType == AccountType.UNIVERSITY_ADMIN) {
+            "Only University Admins can view pending review events."
+        }
+        val snapshot = firestore.collection("events")
+            .whereIn("approvalStatus", listOf("SUBMITTED", "UNDER_REVIEW", "NEEDS_CHANGES"))
+            .get()
+            .await()
+        snapshot.documents.mapNotNull { it.toEvent(it.id) }.sortedBy { it.createdAt }
+    }.recoverCatching { throwable ->
+        throw Exception(FirebaseErrorMapper.map(throwable))
+    }
+
+    override suspend fun getAllEventsForAdmin(): Result<List<Event>> = runCatching {
+        val uid = currentUid()
+        val user = firestore.collection("users").document(uid).get().await().toUser(uid)
+        check(user?.accountType == AccountType.UNIVERSITY_ADMIN) {
+            "Only University Admins can view all campus events."
+        }
+        val snapshot = firestore.collection("events").get().await()
+        snapshot.documents.mapNotNull { it.toEvent(it.id) }.sortedByDescending { it.createdAt }
+    }.recoverCatching { throwable ->
+        throw Exception(FirebaseErrorMapper.map(throwable))
+    }
+
+    override suspend fun updateApprovalStatus(
+        eventId: String,
+        status: EventApprovalStatus,
+        notes: String?,
+        publishImmediately: Boolean
+    ): Result<Unit> = runCatching {
+        val uid = currentUid()
+        val admin = firestore.collection("users").document(uid).get().await().toUser(uid)
+        check(admin?.accountType == AccountType.UNIVERSITY_ADMIN) {
+            "Only University Admins can update event approval status."
+        }
+
+        val docRef = firestore.collection("events").document(eventId)
+        val event = docRef.get().await().toEvent(eventId) ?: error("Event not found.")
+
+        if (status == EventApprovalStatus.APPROVED || status == EventApprovalStatus.PUBLISHED) {
+            val organiser = firestore.collection("users").document(event.createdBy).get().await().toUser(event.createdBy)
+            check(organiser?.verificationStatus == VerificationStatus.VERIFIED) {
+                "Cannot approve an event from an unverified organiser."
+            }
+        }
+
+        val finalStatus = if (status == EventApprovalStatus.APPROVED && publishImmediately) {
+            EventApprovalStatus.PUBLISHED
+        } else {
+            status
+        }
+        val shouldPublish = finalStatus == EventApprovalStatus.PUBLISHED
+
+        val now = System.currentTimeMillis()
+        docRef.update(
+            mapOf(
+                "approvalStatus" to finalStatus.name,
+                "isPublished" to shouldPublish,
+                "moderationNotes" to notes?.takeIf { it.isNotBlank() },
+                "reviewedBy" to uid,
+                "reviewedAt" to now.toTimestamp(),
+                "updatedAt" to now.toTimestamp()
+            )
+        ).await()
+
+        // Notify organiser
+        val notifId = UUID.randomUUID().toString()
+        firestore.collection("users").document(event.createdBy)
+            .collection("notifications").document(notifId)
+            .set(
+                mapOf(
+                    "userId" to event.createdBy,
+                    "eventId" to eventId,
+                    "title" to "Event ${finalStatus.label}: ${event.title}",
+                    "message" to (notes?.takeIf { it.isNotBlank() } ?: "Your event status is now ${finalStatus.label}."),
+                    "type" to NotificationType.EVENT_APPROVAL.name,
+                    "createdAt" to now.toTimestamp(),
+                    "isRead" to false
+                )
+            ).await()
+        Unit
+    }.recoverCatching { throwable ->
+        throw Exception(FirebaseErrorMapper.map(throwable))
+    }
+
+    override suspend fun cancelEvent(eventId: String, reason: String?): Result<Unit> = runCatching {
+        val uid = currentUid()
+        val user = firestore.collection("users").document(uid).get().await().toUser(uid)
+        val docRef = firestore.collection("events").document(eventId)
+        val event = docRef.get().await().toEvent(eventId) ?: error("Event not found.")
+        check(user?.accountType == AccountType.UNIVERSITY_ADMIN || event.createdBy == uid) {
+            "Not authorised to cancel this event."
+        }
+
+        docRef.update(
+            mapOf(
+                "isCancelled" to true,
+                "isPublished" to false,
+                "approvalStatus" to EventApprovalStatus.CANCELLED.name,
+                "moderationNotes" to (reason?.takeIf { it.isNotBlank() } ?: event.moderationNotes),
+                "updatedAt" to System.currentTimeMillis().toTimestamp()
+            )
+        ).await()
+        Unit
+    }.recoverCatching { throwable ->
+        throw Exception(FirebaseErrorMapper.map(throwable))
+    }
+
+    override suspend fun incrementEventView(eventId: String): Result<Unit> = runCatching {
+        firestore.collection("events").document(eventId)
+            .update("viewCount", FieldValue.increment(1))
+            .await()
+        Unit
+    }
+
+    override suspend fun getEventsByCommunity(communityId: String): Result<List<Event>> = runCatching {
+        currentUid()
+        val snapshot = firestore.collection("events")
+            .whereEqualTo("communityId", communityId)
+            .whereEqualTo("isPublished", true)
+            .get()
+            .await()
+        snapshot.documents.mapNotNull { it.toEvent(it.id) }
+            .filter { !it.isCancelled }
+            .sortedBy { it.startAt }
     }.recoverCatching { throwable ->
         throw Exception(FirebaseErrorMapper.map(throwable))
     }

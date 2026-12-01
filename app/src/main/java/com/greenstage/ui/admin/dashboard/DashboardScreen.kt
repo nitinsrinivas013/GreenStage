@@ -58,6 +58,8 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     onCreateEventClick: () -> Unit,
     onEventClick: (String) -> Unit = {},
+    onOpenVerification: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -171,6 +173,26 @@ fun DashboardScreen(
                                             label = "Published",
                                             value = publishedCount.toString(),
                                             backgroundColor = SoftYellow,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        com.greenstage.ui.components.GreenStageButton(
+                                            text = if (state.community.isVerified) "Verified Org ✓" else "Verify Account (${state.community.verificationStatus.name})",
+                                            onClick = onOpenVerification,
+                                            containerColor = if (state.community.isVerified) com.greenstage.app.ui.theme.Secondary.copy(alpha = 0.35f) else SoftYellow,
+                                            contentColor = OnSurfaceCard,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        com.greenstage.ui.components.GreenStageButton(
+                                            text = "Analytics",
+                                            onClick = onOpenAnalytics,
+                                            containerColor = PowderBlue,
+                                            contentColor = OnSurfaceCard,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }

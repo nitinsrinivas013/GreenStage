@@ -20,15 +20,24 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-
+import com.greenstage.ai.EventAiService
+import com.greenstage.ai.LocalSemanticAiService
 import com.greenstage.data.model.AccountType
+import com.greenstage.data.repository.AnnouncementRepository
 import com.greenstage.data.repository.AuthRepository
 import com.greenstage.data.repository.AuthState
+import com.greenstage.data.repository.BookmarkRepository
+import com.greenstage.data.repository.CertificateRepository
 import com.greenstage.data.repository.CommunityRepository
 import com.greenstage.data.repository.EventRepository
+import com.greenstage.data.repository.FeedbackRepository
+import com.greenstage.data.repository.ModerationRepository
+import com.greenstage.data.repository.NotificationRepository
 import com.greenstage.data.repository.RegistrationRepository
-import com.greenstage.data.repository.BookmarkRepository
+import com.greenstage.data.repository.TeamRepository
 import com.greenstage.data.repository.UserRepository
+import com.greenstage.data.repository.VerificationRepository
+import com.greenstage.recommendation.EventRecommendationEngine
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -40,7 +49,16 @@ fun AppNavigation(
     communityRepository: CommunityRepository,
     eventRepository: EventRepository,
     registrationRepository: RegistrationRepository,
-    bookmarkRepository: BookmarkRepository
+    bookmarkRepository: BookmarkRepository,
+    verificationRepository: VerificationRepository? = null,
+    moderationRepository: ModerationRepository? = null,
+    feedbackRepository: FeedbackRepository? = null,
+    certificateRepository: CertificateRepository? = null,
+    teamRepository: TeamRepository? = null,
+    announcementRepository: AnnouncementRepository? = null,
+    notificationRepository: NotificationRepository? = null,
+    eventAiService: EventAiService = LocalSemanticAiService(),
+    recommendationEngine: EventRecommendationEngine = EventRecommendationEngine(eventAiService)
 ) {
     val navController = rememberNavController()
     val authState by authRepository.observeAuthState().collectAsState(initial = AuthState.Loading)
@@ -65,36 +83,41 @@ fun AppNavigation(
                 }
             }
             is AuthState.Authenticated -> {
-                if (state.user.accountType == AccountType.STUDENT) {
-                    validatedUserId = null
-                    adminCommunityError = null
-                    navController.navigate(Routes.STUDENT_GRAPH) {
-                        popUpTo(navController.graph.id) { inclusive = false }
-                    }
-                } else if (state.user.accountType == AccountType.ADMIN) {
-                    if (validatedUserId != state.user.id) {
-                        // 1. Immediately navigate to the loading destination before calling communityRepository.getOwnedCommunity()
-                        navController.navigate(Routes.LOADING) {
+                when (state.user.accountType) {
+                    AccountType.STUDENT -> {
+                        validatedUserId = null
+                        adminCommunityError = null
+                        navController.navigate(Routes.STUDENT_GRAPH) {
                             popUpTo(navController.graph.id) { inclusive = false }
                         }
-                        // 2. Call validation
-                        val result = communityRepository.getOwnedCommunity()
-
-                        // 3. Ensure coroutine is still active (not cancelled due to authState change during suspension)
-                        currentCoroutineContext().ensureActive()
-
-                        // 4. Navigate to admin graph ONLY after successful validation
-                        if (result.isSuccess) {
-                            validatedUserId = state.user.id
-                            adminCommunityError = null
-                            navController.navigate(Routes.ADMIN_GRAPH) {
+                    }
+                    AccountType.UNIVERSITY_ADMIN -> {
+                        validatedUserId = state.user.id
+                        adminCommunityError = null
+                        navController.navigate(Routes.UNIVERSITY_ADMIN_GRAPH) {
+                            popUpTo(navController.graph.id) { inclusive = false }
+                        }
+                    }
+                    AccountType.ADMIN -> {
+                        if (validatedUserId != state.user.id) {
+                            navController.navigate(Routes.LOADING) {
                                 popUpTo(navController.graph.id) { inclusive = false }
                             }
-                        } else {
-                            validatedUserId = null
-                            adminCommunityError = result.exceptionOrNull()?.message ?: "Failed to load owned community"
-                            navController.navigate(Routes.ADMIN_COMMUNITY_ERROR) {
-                                popUpTo(navController.graph.id) { inclusive = false }
+                            val result = communityRepository.getOwnedCommunity()
+                            currentCoroutineContext().ensureActive()
+
+                            if (result.isSuccess) {
+                                validatedUserId = state.user.id
+                                adminCommunityError = null
+                                navController.navigate(Routes.ADMIN_GRAPH) {
+                                    popUpTo(navController.graph.id) { inclusive = false }
+                                }
+                            } else {
+                                validatedUserId = null
+                                adminCommunityError = result.exceptionOrNull()?.message ?: "Failed to load owned community"
+                                navController.navigate(Routes.ADMIN_COMMUNITY_ERROR) {
+                                    popUpTo(navController.graph.id) { inclusive = false }
+                                }
                             }
                         }
                     }
@@ -133,9 +156,17 @@ fun AppNavigation(
         studentNavigation(
             authRepository = authRepository,
             userRepository = userRepository,
+            communityRepository = communityRepository,
             eventRepository = eventRepository,
             registrationRepository = registrationRepository,
             bookmarkRepository = bookmarkRepository,
+            moderationRepository = moderationRepository,
+            feedbackRepository = feedbackRepository,
+            certificateRepository = certificateRepository,
+            teamRepository = teamRepository,
+            announcementRepository = announcementRepository,
+            notificationRepository = notificationRepository,
+            recommendationEngine = recommendationEngine,
             navController = navController
         )
 
@@ -146,74 +177,71 @@ fun AppNavigation(
             eventRepository = eventRepository,
             registrationRepository = registrationRepository,
             bookmarkRepository = bookmarkRepository,
+            verificationRepository = verificationRepository,
+            feedbackRepository = feedbackRepository,
+            certificateRepository = certificateRepository,
+            eventAiService = eventAiService,
             navController = navController
         )
+
+        if (verificationRepository != null &&
+            moderationRepository != null &&
+            feedbackRepository != null &&
+            announcementRepository != null
+        ) {
+            universityAdminNavigation(
+                authRepository = authRepository,
+                userRepository = userRepository,
+                verificationRepository = verificationRepository,
+                eventRepository = eventRepository,
+                moderationRepository = moderationRepository,
+                feedbackRepository = feedbackRepository,
+                announcementRepository = announcementRepository,
+                eventAiService = eventAiService
+            )
+        }
 
         composable(Routes.PROFILE_ERROR) {
             val message = (authState as? AuthState.ProfileError)?.message ?: "Profile Error"
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("Profile Error: $message")
                 Button(
-                    onClick = {
-                        coroutineScope.launch {
-                            authRepository.logout()
-                        }
-                    },
+                    onClick = { coroutineScope.launch { authRepository.logout() } },
                     modifier = Modifier.padding(top = 16.dp)
-                ) {
-                    Text("Sign Out")
-                }
+                ) { Text("Sign Out") }
             }
         }
 
         composable(Routes.REGISTRATION_RECOVERY_ERROR) {
             val message = (authState as? AuthState.RegistrationRecoveryError)?.message ?: "Registration Recovery Error"
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("Registration Recovery Error: $message")
                 Button(
-                    onClick = {
-                        coroutineScope.launch {
-                            authRepository.logout()
-                        }
-                    },
+                    onClick = { coroutineScope.launch { authRepository.logout() } },
                     modifier = Modifier.padding(top = 16.dp)
-                ) {
-                    Text("Sign Out")
-                }
+                ) { Text("Sign Out") }
             }
         }
 
         composable(Routes.ADMIN_COMMUNITY_ERROR) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("Admin Community Error: ${adminCommunityError ?: "Unknown error"}")
                 Button(
-                    onClick = {
-                        coroutineScope.launch {
-                            authRepository.logout()
-                        }
-                    },
+                    onClick = { coroutineScope.launch { authRepository.logout() } },
                     modifier = Modifier.padding(top = 16.dp)
-                ) {
-                    Text("Sign Out")
-                }
+                ) { Text("Sign Out") }
             }
         }
     }

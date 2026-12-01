@@ -104,7 +104,7 @@ fun ExploreEventsScreen(
                     )
                 }
 
-                val categories = listOf("All", "Sustainability", "Technology", "Music", "Workshop")
+                val categories = listOf("All") + com.greenstage.data.model.CampusConstants.EVENT_CATEGORIES.distinct()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

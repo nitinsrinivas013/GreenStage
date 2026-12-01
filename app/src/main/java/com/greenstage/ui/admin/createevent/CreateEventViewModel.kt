@@ -3,9 +3,15 @@ package com.greenstage.ui.admin.createevent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.greenstage.ai.EventAiService
+import com.greenstage.ai.LocalSemanticAiService
 import com.greenstage.data.model.Event
+import com.greenstage.data.model.EventApprovalStatus
+import com.greenstage.data.model.VerificationStatus
 import com.greenstage.data.repository.CommunityRepository
 import com.greenstage.data.repository.EventRepository
+import com.greenstage.data.repository.UserRepository
+import com.greenstage.moderation.EventLegitimacyValidator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,12 +20,32 @@ import java.util.UUID
 
 class CreateEventViewModel(
     private val eventRepository: EventRepository,
-    private val communityRepository: CommunityRepository
+    private val communityRepository: CommunityRepository,
+    private val aiService: EventAiService = LocalSemanticAiService(),
+    private val userRepository: UserRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CreateEventUiState())
     val uiState: StateFlow<CreateEventUiState> = _uiState.asStateFlow()
 
+    fun analyzeWithAi(title: String, description: String) {
+        if (title.isBlank() && description.isBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Enter a title or description before running AI tagging.")
+            return
+        }
+        _uiState.value = _uiState.value.copy(isAnalyzingAi = true, errorMessage = null)
+        viewModelScope.launch {
+            val analysis = aiService.analyzeEvent(title, description)
+            _uiState.value = _uiState.value.copy(
+                isAnalyzingAi = false,
+                aiAnalysis = analysis
+            )
+        }
+    }
+
+    /**
+     * Legacy signature preserved for existing tests and callers.
+     */
     fun createEvent(
         title: String,
         description: String,
@@ -29,30 +55,93 @@ class CreateEventViewModel(
         endAt: Long,
         isPublished: Boolean
     ) {
+        createEnhancedEvent(
+            title = title,
+            description = description,
+            category = category,
+            secondaryCategories = emptyList(),
+            tags = emptyList(),
+            eventType = "Workshop",
+            targetAudience = "All Students",
+            department = "",
+            eligibleYears = emptyList(),
+            venue = venue,
+            buildingName = null,
+            campusLocation = null,
+            accessibilityInfo = null,
+            capacity = null,
+            registrationDeadline = null,
+            startAt = startAt,
+            endAt = endAt,
+            isTeamEvent = false,
+            minTeamSize = 1,
+            maxTeamSize = 4,
+            certificatesEnabled = false,
+            submitForApproval = isPublished
+        )
+    }
+
+    fun createEnhancedEvent(
+        title: String,
+        description: String,
+        category: String,
+        secondaryCategories: List<String>,
+        tags: List<String>,
+        eventType: String,
+        targetAudience: String,
+        department: String,
+        eligibleYears: List<String>,
+        venue: String,
+        buildingName: String?,
+        campusLocation: String?,
+        accessibilityInfo: String?,
+        capacity: Int?,
+        registrationDeadline: Long?,
+        startAt: Long,
+        endAt: Long,
+        isTeamEvent: Boolean,
+        minTeamSize: Int,
+        maxTeamSize: Int,
+        certificatesEnabled: Boolean,
+        submitForApproval: Boolean
+    ) {
         if (title.isBlank() || description.isBlank() || category.isBlank() || venue.isBlank()) {
-            _uiState.value = CreateEventUiState(errorMessage = "All text fields are required.")
+            _uiState.value = _uiState.value.copy(errorMessage = "All text fields are required.")
             return
         }
-
         if (endAt <= startAt) {
-            _uiState.value = CreateEventUiState(errorMessage = "End time must be after start time.")
+            _uiState.value = _uiState.value.copy(errorMessage = "End time must be after start time.")
             return
         }
 
-        _uiState.value = CreateEventUiState(isLoading = true)
+        _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
 
         viewModelScope.launch {
             val communityResult = communityRepository.getOwnedCommunity()
             if (communityResult.isFailure) {
-                _uiState.value = CreateEventUiState(
-                    errorMessage = communityResult.exceptionOrNull()?.message
-                        ?: "Failed to get owned community."
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    errorMessage = communityResult.exceptionOrNull()?.message ?: "Failed to get owned community."
                 )
                 return@launch
             }
 
             val community = communityResult.getOrThrow()
+            val user = userRepository?.getCurrentUser()?.getOrNull()
+            val verStatus = user?.verificationStatus ?: community.verificationStatus
+
+            if (verStatus == VerificationStatus.SUSPENDED) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    errorMessage = "Your organiser account is suspended and cannot create events."
+                )
+                return@launch
+            }
+
             val now = System.currentTimeMillis()
+            val aiAnalysis = _uiState.value.aiAnalysis
+            val approvalStatus = if (submitForApproval) EventApprovalStatus.SUBMITTED else EventApprovalStatus.DRAFT
+
             val event = Event(
                 id = UUID.randomUUID().toString(),
                 title = title.trim(),
@@ -66,16 +155,48 @@ class CreateEventViewModel(
                 createdBy = community.createdBy,
                 createdAt = now,
                 updatedAt = now,
-                isPublished = isPublished
+                isPublished = false,
+                approvalStatus = approvalStatus,
+                secondaryCategories = secondaryCategories,
+                tags = tags,
+                eventType = eventType,
+                targetAudience = targetAudience,
+                department = department,
+                eligibleYears = eligibleYears,
+                capacity = capacity,
+                registrationDeadline = registrationDeadline,
+                buildingName = buildingName?.trim()?.ifBlank { null },
+                campusLocation = campusLocation?.trim()?.ifBlank { null },
+                accessibilityInfo = accessibilityInfo?.trim()?.ifBlank { null },
+                isTeamEvent = isTeamEvent,
+                minTeamSize = minTeamSize,
+                maxTeamSize = maxTeamSize,
+                certificatesEnabled = certificatesEnabled,
+                aiSummary = aiAnalysis?.summary,
+                aiSuggestedCategories = aiAnalysis?.let { listOf(it.suggestedPrimaryCategory) + it.suggestedSecondaryCategories } ?: emptyList(),
+                aiExtractedSkills = aiAnalysis?.extractedSkills ?: emptyList()
             )
 
-            val result = eventRepository.createEvent(event)
+            val existing = eventRepository.getOwnedCommunityEvents().getOrDefault(emptyList())
+            val legitimacy = EventLegitimacyValidator.validate(
+                event = event,
+                organiserVerificationStatus = verStatus,
+                existingEvents = existing,
+                nowMillis = if (startAt > 1_000_000_000_000L) now else 0L
+            )
+            val flaggedEvent = event.copy(moderationFlags = legitimacy.allFlags)
+
+            val result = eventRepository.createEvent(flaggedEvent)
             if (result.isFailure) {
-                _uiState.value = CreateEventUiState(
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
                     errorMessage = result.exceptionOrNull()?.message ?: "Failed to create event."
                 )
             } else {
-                _uiState.value = CreateEventUiState(isSuccess = true)
+                _uiState.value = CreateEventUiState(
+                    isSuccess = true,
+                    moderationWarnings = legitimacy.warnings
+                )
             }
         }
     }
@@ -90,12 +211,14 @@ class CreateEventViewModel(
 
     class Factory(
         private val eventRepository: EventRepository,
-        private val communityRepository: CommunityRepository
+        private val communityRepository: CommunityRepository,
+        private val aiService: EventAiService = LocalSemanticAiService(),
+        private val userRepository: UserRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(CreateEventViewModel::class.java)) {
-                return CreateEventViewModel(eventRepository, communityRepository) as T
+                return CreateEventViewModel(eventRepository, communityRepository, aiService, userRepository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

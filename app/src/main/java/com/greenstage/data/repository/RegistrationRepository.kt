@@ -1,7 +1,8 @@
 package com.greenstage.data.repository
 
-import com.greenstage.data.model.Registration
+import com.greenstage.data.model.CheckInResult
 import com.greenstage.data.model.ParticipantInfo
+import com.greenstage.data.model.Registration
 
 interface RegistrationRepository {
 
@@ -27,4 +28,17 @@ interface RegistrationRepository {
     suspend fun getEventParticipants(
         eventId: String
     ): Result<List<ParticipantInfo>>
+
+    suspend fun getRegistrationForEvent(
+        eventId: String
+    ): Result<Registration?>
+
+    suspend fun checkInWithTicket(
+        eventId: String,
+        ticketTokenOrPayload: String
+    ): Result<CheckInResult>
+
+    suspend fun getConfirmedRegistrationCountPublic(
+        eventId: String
+    ): Result<Long>
 }

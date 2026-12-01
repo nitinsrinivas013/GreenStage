@@ -18,6 +18,8 @@ android {
         versionName = "v1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val aiUrl = project.findProperty("AI_BACKEND_URL")?.toString() ?: ""
+        buildConfigField("String", "AI_BACKEND_URL", "\"$aiUrl\"")
     }
 
     buildTypes {
@@ -67,4 +69,10 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.storage)
+
+    // QR CODE & CODE SCANNER
+    implementation(libs.zxing.core)
+    implementation(libs.play.services.code.scanner)
 }

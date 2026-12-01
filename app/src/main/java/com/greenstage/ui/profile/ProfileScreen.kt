@@ -1,10 +1,11 @@
 package com.greenstage.ui.profile
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,16 +42,28 @@ import com.greenstage.app.ui.theme.Outline
 import com.greenstage.app.ui.theme.OutlineVariant
 import com.greenstage.app.ui.theme.PowderBlue
 import com.greenstage.app.ui.theme.SoftCoral
+import com.greenstage.app.ui.theme.SoftYellow
 import com.greenstage.app.ui.theme.Surface
 import com.greenstage.app.ui.theme.SurfaceCard
+import com.greenstage.data.model.AccountType
 import com.greenstage.ui.components.ErrorState
+import com.greenstage.ui.components.GreenStageButton
 import com.greenstage.ui.components.LoadingIndicator
 import com.greenstage.ui.components.OffsetShadowCard
+import com.greenstage.ui.components.StatusPill
+import com.greenstage.ui.components.verificationColor
 import com.greenstage.ui.home.ScreenHeading
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
+    onOpenSettings: () -> Unit = {},
+    onOpenCertificates: () -> Unit = {},
+    onOpenOrganisations: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
+    onOpenVerification: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -83,21 +96,21 @@ fun ProfileScreen(
                         .padding(paddingValues)
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    ScreenHeading(title = "Student Profile")
+                    ScreenHeading(
+                        title = if (user.accountType == AccountType.STUDENT) "Student Profile" else "Organiser Profile"
+                    )
 
                     val shape = RoundedCornerShape(8.dp)
                     OffsetShadowCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(2.dp, Outline, shape),
+                        modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
                         shape = shape,
                         colors = CardDefaults.cardColors(containerColor = SurfaceCard)
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -106,46 +119,92 @@ fun ProfileScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(56.dp)
-                                        .background(PowderBlue, RoundedCornerShape(8.dp))
                                         .border(2.dp, Outline, RoundedCornerShape(8.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        initials,
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = OnSurfaceCard,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Surface(color = PowderBlue, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxSize()) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(initials, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        user.name,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = OnSurfaceCard,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Surface(
-                                        modifier = Modifier.border(2.dp, Outline, RoundedCornerShape(50)),
-                                        color = com.greenstage.app.ui.theme.SoftYellow,
-                                        shape = RoundedCornerShape(50)
-                                    ) {
-                                        Text(
-                                            user.accountType.name,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = OnSurfaceCard
-                                        )
+                                    Text(user.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        StatusPill(user.accountType.name, SoftYellow)
+                                        if (user.accountType == AccountType.ADMIN) {
+                                            StatusPill(user.verificationStatus.name, verificationColor(user.verificationStatus.name))
+                                        }
                                     }
                                 }
                             }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(top = 4.dp),
-                                thickness = 2.dp,
-                                color = OutlineVariant
-                            )
+                            HorizontalDivider(thickness = 2.dp, color = OutlineVariant)
                             ProfileField("Full Name", user.name)
                             ProfileField("Email Address", user.email)
-                            ProfileField("Account Type", user.accountType.name)
+                            if (user.department.isNotBlank()) ProfileField("Department", user.department)
+                            if (user.academicYear.isNotBlank()) ProfileField("Academic Year", user.academicYear)
+
+                            if (user.accountType == AccountType.STUDENT) {
+                                HorizontalDivider(thickness = 1.dp, color = OutlineVariant)
+                                Text("Interests (${user.interests.size})", style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
+                                if (user.interests.isEmpty()) {
+                                    Text("No interests selected yet.", style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
+                                } else {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        user.interests.forEach { StatusPill(it, PowderBlue) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (user.accountType == AccountType.STUDENT) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GreenStageButton(
+                                text = "Manage Interests & Settings",
+                                onClick = onOpenSettings,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                GreenStageButton(
+                                    text = "My Certificates",
+                                    onClick = onOpenCertificates,
+                                    containerColor = SoftYellow,
+                                    contentColor = OnSurfaceCard,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                GreenStageButton(
+                                    text = "Organisations",
+                                    onClick = onOpenOrganisations,
+                                    containerColor = PowderBlue,
+                                    contentColor = OnSurfaceCard,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            GreenStageButton(
+                                text = "Event Calendar",
+                                onClick = onOpenCalendar,
+                                containerColor = SurfaceCard,
+                                contentColor = OnSurfaceCard,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else if (user.accountType == AccountType.ADMIN) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GreenStageButton(
+                                text = "Organiser Verification (${user.verificationStatus.name})",
+                                onClick = onOpenVerification,
+                                containerColor = SoftYellow,
+                                contentColor = OnSurfaceCard,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            GreenStageButton(
+                                text = "Organiser Analytics",
+                                onClick = onOpenAnalytics,
+                                containerColor = PowderBlue,
+                                contentColor = OnSurfaceCard,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
 
@@ -161,10 +220,7 @@ fun ProfileScreen(
                             contentColor = OnSoftCoral
                         )
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 painter = painterResource(R.drawable.left_long_solid_full),
                                 contentDescription = null,

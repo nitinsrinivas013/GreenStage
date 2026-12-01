@@ -33,6 +33,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.greenstage.ai.EventAiService
+import com.greenstage.ai.LocalSemanticAiService
 import com.greenstage.app.R
 import com.greenstage.app.ui.theme.OnPrimary
 import com.greenstage.app.ui.theme.OnSurfaceCard
@@ -42,10 +44,13 @@ import com.greenstage.app.ui.theme.Surface
 import com.greenstage.app.ui.theme.SurfaceCard
 import com.greenstage.data.repository.AuthRepository
 import com.greenstage.data.repository.BookmarkRepository
+import com.greenstage.data.repository.CertificateRepository
 import com.greenstage.data.repository.CommunityRepository
 import com.greenstage.data.repository.EventRepository
+import com.greenstage.data.repository.FeedbackRepository
 import com.greenstage.data.repository.RegistrationRepository
 import com.greenstage.data.repository.UserRepository
+import com.greenstage.data.repository.VerificationRepository
 import com.greenstage.ui.admin.createevent.CreateEventScreen
 import com.greenstage.ui.admin.createevent.CreateEventViewModel
 import com.greenstage.ui.admin.dashboard.DashboardScreen
@@ -53,10 +58,15 @@ import com.greenstage.ui.admin.dashboard.DashboardViewModel
 import com.greenstage.ui.admin.myevents.MyEventsScreen
 import com.greenstage.ui.admin.myevents.MyEventsViewModel
 import com.greenstage.ui.components.StudentHeader
+import com.greenstage.ui.events.EditEventScreen
 import com.greenstage.ui.events.EventDetailsScreen
 import com.greenstage.ui.events.EventViewModel
+import com.greenstage.ui.organiser.analytics.OrganiserAnalyticsScreen
+import com.greenstage.ui.organiser.verification.OrganiserVerificationScreen
+import com.greenstage.ui.organiser.verification.OrganiserVerificationViewModel
 import com.greenstage.ui.profile.ProfileScreen
 import com.greenstage.ui.profile.ProfileViewModel
+import com.greenstage.ui.qr.QrCheckInScreen
 
 @Composable
 fun AdminMainScreen(
@@ -66,23 +76,33 @@ fun AdminMainScreen(
     eventRepository: EventRepository,
     registrationRepository: RegistrationRepository,
     bookmarkRepository: BookmarkRepository,
-    rootNavController: NavHostController
+    rootNavController: NavHostController,
+    verificationRepository: VerificationRepository? = null,
+    feedbackRepository: FeedbackRepository? = null,
+    certificateRepository: CertificateRepository? = null,
+    eventAiService: EventAiService = LocalSemanticAiService()
 ) {
     val adminNavController = rememberNavController()
     val navBackStackEntry by adminNavController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val isDetailsRoute = currentRoute == Routes.ADMIN_EVENT_DETAILS
+    val topLevelRoutes = setOf(
+        Routes.ADMIN_DASHBOARD,
+        Routes.ADMIN_MY_EVENTS,
+        Routes.ADMIN_CREATE_EVENT,
+        Routes.ADMIN_PROFILE
+    )
+    val showChrome = currentRoute == null || currentRoute in topLevelRoutes
 
     Scaffold(
         containerColor = Surface,
         topBar = {
-            if (!isDetailsRoute) {
-                StudentHeader(title = "Green Stage - Admin")
+            if (showChrome) {
+                StudentHeader(title = "Green Stage - Organiser")
             }
         },
         bottomBar = {
-            if (!isDetailsRoute) {
+            if (showChrome) {
                 AdminBottomBar(
                     currentRoute = currentRoute,
                     onNavigate = { route ->
@@ -117,10 +137,10 @@ fun AdminMainScreen(
                         }
                     },
                     onEventClick = { eventId ->
-                        adminNavController.navigate(
-                            String.format(Routes.ADMIN_EVENT_DETAILS_ROUTE, eventId)
-                        )
-                    }
+                        adminNavController.navigate(String.format(Routes.ADMIN_EVENT_DETAILS_ROUTE, eventId))
+                    },
+                    onOpenVerification = { adminNavController.navigate(Routes.ADMIN_VERIFICATION) },
+                    onOpenAnalytics = { adminNavController.navigate(Routes.ADMIN_ANALYTICS) }
                 )
             }
 
@@ -130,20 +150,24 @@ fun AdminMainScreen(
                 )
                 MyEventsScreen(
                     viewModel = viewModel,
-                    onCreateEventClick = {
-                        adminNavController.navigate(Routes.ADMIN_CREATE_EVENT)
-                    },
+                    onCreateEventClick = { adminNavController.navigate(Routes.ADMIN_CREATE_EVENT) },
                     onEventClick = { eventId ->
-                        adminNavController.navigate(
-                            String.format(Routes.ADMIN_EVENT_DETAILS_ROUTE, eventId)
-                        )
+                        adminNavController.navigate(String.format(Routes.ADMIN_EVENT_DETAILS_ROUTE, eventId))
+                    },
+                    onEditEventClick = { eventId ->
+                        adminNavController.navigate(String.format(Routes.ADMIN_EDIT_EVENT_ROUTE, eventId))
                     }
                 )
             }
 
             composable(Routes.ADMIN_CREATE_EVENT) {
                 val viewModel: CreateEventViewModel = viewModel(
-                    factory = CreateEventViewModel.Factory(eventRepository, communityRepository)
+                    factory = CreateEventViewModel.Factory(
+                        eventRepository = eventRepository,
+                        communityRepository = communityRepository,
+                        aiService = eventAiService,
+                        userRepository = userRepository
+                    )
                 )
                 CreateEventScreen(
                     viewModel = viewModel,
@@ -153,9 +177,7 @@ fun AdminMainScreen(
                             launchSingleTop = true
                         }
                     },
-                    onBackClick = {
-                        adminNavController.popBackStack()
-                    }
+                    onBackClick = { adminNavController.popBackStack() }
                 )
             }
 
@@ -163,29 +185,91 @@ fun AdminMainScreen(
                 val viewModel: ProfileViewModel = viewModel(
                     factory = ProfileViewModel.Factory(userRepository, authRepository)
                 )
-                ProfileScreen(viewModel = viewModel)
+                ProfileScreen(
+                    viewModel = viewModel,
+                    onOpenVerification = { adminNavController.navigate(Routes.ADMIN_VERIFICATION) },
+                    onOpenAnalytics = { adminNavController.navigate(Routes.ADMIN_ANALYTICS) }
+                )
+            }
+
+            composable(Routes.ADMIN_VERIFICATION) {
+                if (verificationRepository != null) {
+                    val vm: OrganiserVerificationViewModel = viewModel(
+                        factory = OrganiserVerificationViewModel.Factory(
+                            userRepository,
+                            communityRepository,
+                            verificationRepository
+                        )
+                    )
+                    OrganiserVerificationScreen(
+                        viewModel = vm,
+                        onBack = { adminNavController.popBackStack() }
+                    )
+                }
+            }
+
+            composable(Routes.ADMIN_ANALYTICS) {
+                if (feedbackRepository != null) {
+                    OrganiserAnalyticsScreen(
+                        eventRepository = eventRepository,
+                        registrationRepository = registrationRepository,
+                        feedbackRepository = feedbackRepository,
+                        onBack = { adminNavController.popBackStack() }
+                    )
+                }
             }
 
             composable(
                 route = Routes.ADMIN_EVENT_DETAILS,
-                arguments = listOf(
-                    navArgument(Routes.ARG_EVENT_ID) {
-                        type = NavType.StringType
-                    }
-                )
+                arguments = listOf(navArgument(Routes.ARG_EVENT_ID) { type = NavType.StringType })
             ) { backStackEntry ->
                 val eventId = backStackEntry.arguments?.getString(Routes.ARG_EVENT_ID) ?: ""
                 val viewModel: EventViewModel = viewModel(
                     factory = EventViewModel.Factory(
-                        eventRepository,
-                        registrationRepository,
-                        bookmarkRepository
+                        eventRepository = eventRepository,
+                        registrationRepository = registrationRepository,
+                        bookmarkRepository = bookmarkRepository,
+                        userRepository = userRepository,
+                        communityRepository = communityRepository,
+                        feedbackRepository = feedbackRepository,
+                        certificateRepository = certificateRepository
                     )
                 )
                 EventDetailsScreen(
                     eventId = eventId,
                     viewModel = viewModel,
                     isAdmin = true,
+                    onBack = { adminNavController.popBackStack() },
+                    onEditEvent = { evId ->
+                        adminNavController.navigate(String.format(Routes.ADMIN_EDIT_EVENT_ROUTE, evId))
+                    },
+                    onOpenCheckIn = { evId ->
+                        adminNavController.navigate(String.format(Routes.ADMIN_CHECK_IN_ROUTE, evId))
+                    }
+                )
+            }
+
+            composable(
+                route = Routes.ADMIN_EDIT_EVENT,
+                arguments = listOf(navArgument(Routes.ARG_EVENT_ID) { type = NavType.StringType })
+            ) { backStackEntry ->
+                val eventId = backStackEntry.arguments?.getString(Routes.ARG_EVENT_ID) ?: ""
+                EditEventScreen(
+                    eventId = eventId,
+                    eventRepository = eventRepository,
+                    onSaved = { adminNavController.popBackStack() },
+                    onBack = { adminNavController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Routes.ADMIN_CHECK_IN,
+                arguments = listOf(navArgument(Routes.ARG_EVENT_ID) { type = NavType.StringType })
+            ) { backStackEntry ->
+                val eventId = backStackEntry.arguments?.getString(Routes.ARG_EVENT_ID) ?: ""
+                QrCheckInScreen(
+                    eventId = eventId,
+                    registrationRepository = registrationRepository,
                     onBack = { adminNavController.popBackStack() }
                 )
             }
@@ -215,32 +299,15 @@ private fun AdminBottomBar(
         items.forEach { (route, label, icon) ->
             val selected = currentRoute == route
             val shape = RoundedCornerShape(6.dp)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .padding(1.dp)
-            ) {
+            Box(modifier = Modifier.weight(1f).height(48.dp).padding(1.dp)) {
                 if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .offset(x = 2.dp, y = 2.dp)
-                            .background(Outline, shape)
-                    )
+                    Box(modifier = Modifier.matchParentSize().offset(x = 2.dp, y = 2.dp).background(Outline, shape))
                 }
                 Column(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(
-                            color = if (selected) Primary else Color.Transparent,
-                            shape = shape
-                        )
-                        .border(
-                            width = if (selected) 2.dp else 0.dp,
-                            color = if (selected) Outline else Color.Transparent,
-                            shape = shape
-                        )
+                        .background(if (selected) Primary else Color.Transparent, shape)
+                        .border(if (selected) 2.dp else 0.dp, if (selected) Outline else Color.Transparent, shape)
                         .clickable { onNavigate(route) }
                         .padding(vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

@@ -156,6 +156,15 @@ fun LoginScreen(
                     Text("Continue as Admin")
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = { viewModel.loginAsDemo(AccountType.UNIVERSITY_ADMIN) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Continue as University Admin")
+            }
         }
     }
 }

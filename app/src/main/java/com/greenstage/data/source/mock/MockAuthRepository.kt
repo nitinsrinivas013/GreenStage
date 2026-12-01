@@ -22,6 +22,7 @@ internal class MockAuthRepository(
             val targetId = when (accountType) {
                 AccountType.STUDENT -> "demo-student"
                 AccountType.ADMIN -> "demo-admin"
+                AccountType.UNIVERSITY_ADMIN -> "demo-university-admin"
             }
 
             val user = dataSource.users[targetId]
@@ -110,7 +111,8 @@ internal class MockAuthRepository(
                 accountType = AccountType.ADMIN,
                 interests = emptyList(),
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                verificationStatus = com.greenstage.data.model.VerificationStatus.PENDING
             )
 
             val community = Community(
@@ -120,7 +122,9 @@ internal class MockAuthRepository(
                 category = communityCategory.trim(),
                 createdBy = user.id,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                isVerified = false,
+                verificationStatus = com.greenstage.data.model.VerificationStatus.PENDING
             )
 
             // Store both records together.
