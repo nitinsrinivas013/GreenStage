@@ -106,7 +106,7 @@ fun QrCheckInScreen(
         val shape = RoundedCornerShape(8.dp)
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(paddingValues),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
@@ -171,6 +171,49 @@ fun QrCheckInScreen(
                             .padding(14.dp)
                     ) {
                         Text(msg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            item {
+                val confirmedList = participants.filter { it.status == com.greenstage.data.model.RegistrationStatus.CONFIRMED }
+                val totalConfirmed = confirmedList.size
+                val attendedCount = confirmedList.count { it.attended }
+                val remainingExpected = (totalConfirmed - attendedCount).coerceAtLeast(0)
+                val percentage = if (totalConfirmed > 0) (attendedCount * 100) / totalConfirmed else 0
+
+                OffsetShadowCard(
+                    modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
+                    shape = shape,
+                    colors = CardDefaults.cardColors(containerColor = SurfaceCard)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Attendance Overview",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Confirmed", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                                Text("$totalConfirmed", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            Column {
+                                Text("Checked In", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                                Text("$attendedCount", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            Column {
+                                Text("Remaining", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                                Text("$remainingExpected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            Column {
+                                Text("Rate", style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                                Text("$percentage%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }

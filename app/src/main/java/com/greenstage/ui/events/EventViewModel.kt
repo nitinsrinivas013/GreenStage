@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.greenstage.data.model.FeedbackSummary
 import com.greenstage.data.model.ReportReason
+import com.greenstage.data.policy.IdCardGateResult
+import com.greenstage.data.policy.IdCardPolicy
 import com.greenstage.data.repository.BookmarkRepository
 import com.greenstage.data.repository.CertificateRepository
 import com.greenstage.data.repository.CommunityRepository
 import com.greenstage.data.repository.EventRepository
 import com.greenstage.data.repository.FeedbackRepository
+import com.greenstage.data.repository.IdCardImageRepository
 import com.greenstage.data.repository.ModerationRepository
 import com.greenstage.data.repository.RegistrationRepository
 import com.greenstage.data.repository.UserRepository
@@ -27,7 +30,9 @@ class EventViewModel(
     private val communityRepository: CommunityRepository? = null,
     private val feedbackRepository: FeedbackRepository? = null,
     private val certificateRepository: CertificateRepository? = null,
-    private val moderationRepository: ModerationRepository? = null
+    private val moderationRepository: ModerationRepository? = null,
+    private val idCardImageRepository: IdCardImageRepository? = null,
+    private val demoMode: Boolean = IdCardPolicy.isDemoMode()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<EventUiState>(EventUiState.Loading)
@@ -83,8 +88,34 @@ class EventViewModel(
 
     fun registerForEvent(eventId: String) {
         val currentState = _uiState.value as? EventUiState.Success ?: return
-        _uiState.value = currentState.copy(isActionLoading = true, actionError = null, actionSuccess = null)
+        _uiState.value = currentState.copy(
+            isActionLoading = true,
+            actionError = null,
+            actionSuccess = null,
+            requiresIdCardUpload = false
+        )
         viewModelScope.launch {
+            if (!demoMode) {
+                val user = userRepository?.getCurrentUser()?.getOrNull()
+                val hasLocal = if (user != null && idCardImageRepository != null) {
+                    idCardImageRepository.hasReadableIdCard(user.id, user.idCardImageReference)
+                } else {
+                    false
+                }
+                val gate = IdCardPolicy.checkStudentRegistration(
+                    user = user,
+                    hasReadableLocalImage = hasLocal,
+                    demoMode = false
+                )
+                if (gate is IdCardGateResult.Blocked) {
+                    _uiState.value = currentState.copy(
+                        isActionLoading = false,
+                        actionError = gate.message,
+                        requiresIdCardUpload = true
+                    )
+                    return@launch
+                }
+            }
             val result = registrationRepository.registerForEvent(eventId)
             if (result.isSuccess) {
                 val countResult = registrationRepository.getRegistrationCount(eventId)
@@ -268,7 +299,9 @@ class EventViewModel(
         private val communityRepository: CommunityRepository? = null,
         private val feedbackRepository: FeedbackRepository? = null,
         private val certificateRepository: CertificateRepository? = null,
-        private val moderationRepository: ModerationRepository? = null
+        private val moderationRepository: ModerationRepository? = null,
+        private val idCardImageRepository: IdCardImageRepository? = null,
+        private val demoMode: Boolean = IdCardPolicy.isDemoMode()
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -281,7 +314,9 @@ class EventViewModel(
                     communityRepository,
                     feedbackRepository,
                     certificateRepository,
-                    moderationRepository
+                    moderationRepository,
+                    idCardImageRepository,
+                    demoMode
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

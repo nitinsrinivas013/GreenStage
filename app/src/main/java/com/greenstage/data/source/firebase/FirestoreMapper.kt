@@ -103,7 +103,15 @@ object FirestoreMapper {
             followedOrganisationIds = stringList("followedOrganisationIds"),
             dismissedEventIds = stringList("dismissedEventIds"),
             interestedEventIds = stringList("interestedEventIds"),
-            fcmToken = getString("fcmToken")
+            fcmToken = getString("fcmToken"),
+            idCardStatus = runCatching {
+                com.greenstage.data.model.IdCardStatus.valueOf(
+                    getString("idCardStatus")?.uppercase() ?: "NOT_UPLOADED"
+                )
+            }.getOrDefault(com.greenstage.data.model.IdCardStatus.NOT_UPLOADED),
+            idCardUploadedAt = getTimestamp("idCardUploadedAt")?.toDate()?.time ?: getLong("idCardUploadedAt"),
+            idCardStorageType = getString("idCardStorageType"),
+            idCardImageReference = getString("idCardImageReference")
         )
     }
 

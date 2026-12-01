@@ -155,7 +155,8 @@ service cloud.firestore {
           'onboardingCompleted', 'personalisedRecommendationsEnabled',
           'recommendationNotificationsEnabled', 'eventRemindersEnabled',
           'followedOrganisationIds', 'dismissedEventIds', 'interestedEventIds',
-          'fcmToken', 'updatedAt'
+          'fcmToken', 'idCardStatus', 'idCardUploadedAt',
+          'idCardStorageType', 'idCardImageReference', 'updatedAt'
         ])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
@@ -172,6 +173,22 @@ service cloud.firestore {
         && (
           request.resource.data.get('fcmToken', null) == null
           || request.resource.data.get('fcmToken', null) is string
+        )
+        && request.resource.data.get('idCardStatus', 'NOT_UPLOADED') in ['NOT_UPLOADED', 'UPLOADED']
+        && (
+          request.resource.data.get('idCardUploadedAt', null) == null
+          || request.resource.data.get('idCardUploadedAt', null) is timestamp
+        )
+        && (
+          request.resource.data.get('idCardStorageType', null) == null
+          || request.resource.data.get('idCardStorageType', null) in ['LOCAL_DEVICE']
+        )
+        && (
+          request.resource.data.get('idCardImageReference', null) == null
+          || (
+            request.resource.data.get('idCardImageReference', null) is string
+            && request.resource.data.get('idCardImageReference', null).size() <= 256
+          )
         )
         && request.resource.data.updatedAt is timestamp
       ) || (
@@ -469,9 +486,11 @@ service cloud.firestore {
           || isUniversityAdmin()
         );
 
+      // University Admins may create approved/seeded events directly;
       // Organisers create events as DRAFT or SUBMITTED with isPublished == false.
       // Suspended organisers are blocked from creating events.
-      allow create: if signedIn()
+      allow create: if isUniversityAdmin() || (
+        signedIn()
         && ownsCommunity(request.auth.uid)
         && isNotSuspendedOrganiser(request.auth.uid)
         && request.resource.data.title is string
@@ -489,7 +508,8 @@ service cloud.firestore {
         && request.resource.data.isPublished == false
         && request.resource.data.get('confirmedRegistrationCount', 0) == 0
         && request.resource.data.get('waitlistedRegistrationCount', 0) == 0
-        && request.resource.data.get('approvalStatus', 'DRAFT') in ['DRAFT', 'SUBMITTED'];
+        && request.resource.data.get('approvalStatus', 'DRAFT') in ['DRAFT', 'SUBMITTED']
+      );
 
       // (1) University Admin moderation/approval updates (viewCount is non-authoritative and read-only to students)
       allow update: if isUniversityAdmin();

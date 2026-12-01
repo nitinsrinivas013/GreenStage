@@ -7,6 +7,14 @@ enum class VerificationStatus {
     SUSPENDED
 }
 
+enum class IdCardStatus {
+    NOT_UPLOADED,
+    UPLOADED,
+    PENDING_VERIFICATION,
+    VERIFIED,
+    REJECTED
+}
+
 data class User(
     val id: String,
     val name: String,
@@ -25,5 +33,9 @@ data class User(
     val followedOrganisationIds: List<String> = emptyList(),
     val dismissedEventIds: List<String> = emptyList(),
     val interestedEventIds: List<String> = emptyList(),
-    val fcmToken: String? = null
+    val fcmToken: String? = null,
+    val idCardStatus: IdCardStatus = IdCardStatus.NOT_UPLOADED,
+    val idCardUploadedAt: Long? = null,
+    val idCardStorageType: String? = null,
+    val idCardImageReference: String? = null
 )

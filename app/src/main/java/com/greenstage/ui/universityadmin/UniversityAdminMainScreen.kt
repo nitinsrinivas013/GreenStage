@@ -126,7 +126,11 @@ fun UniversityAdminMainScreen(
                     }
 
                     when (selectedTab) {
-                        0 -> OverviewTab(state = state, onNavigateTab = { selectedTab = it })
+                        0 -> OverviewTab(
+                            state = state,
+                            onNavigateTab = { selectedTab = it },
+                            onSeedDemoEvents = { viewModel.seedDemoEvents() }
+                        )
                         1 -> VerificationsTab(state = state, viewModel = viewModel)
                         2 -> ModerationTab(state = state, viewModel = viewModel)
                         3 -> AnnouncementsAndProfileTab(state = state, viewModel = viewModel)
@@ -196,7 +200,11 @@ private fun UniversityAdminBottomBar(selectedTab: Int, onSelect: (Int) -> Unit) 
 }
 
 @Composable
-private fun OverviewTab(state: UniversityAdminUiState.Success, onNavigateTab: (Int) -> Unit) {
+private fun OverviewTab(
+    state: UniversityAdminUiState.Success,
+    onNavigateTab: (Int) -> Unit,
+    onSeedDemoEvents: () -> Unit
+) {
     val shape = RoundedCornerShape(8.dp)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -235,6 +243,17 @@ private fun OverviewTab(state: UniversityAdminUiState.Success, onNavigateTab: (I
                     Text("Total Student Registrations: ${state.stats.totalRegistrations}", style = MaterialTheme.typography.bodyMedium)
                     Text("Active Announcements: ${state.announcements.size}", style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+        }
+        if (com.greenstage.app.BuildConfig.DEBUG || com.greenstage.app.BuildConfig.DEMO_MODE) {
+            item {
+                GreenStageButton(
+                    text = "Seed Demo Events (16 Upcoming Campus Events)",
+                    onClick = onSeedDemoEvents,
+                    containerColor = SoftYellow,
+                    contentColor = OnSurfaceCard,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

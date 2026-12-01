@@ -1,0 +1,711 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -----------------------------------------------------------------------
+    // Authentication and ownership helpers
+    // -----------------------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function communityPath(uid) {
+      return /databases/$(database)/documents/communities/$(uid);
+    }
+
+    function eventPath(eventId) {
+      return /databases/$(database)/documents/events/$(eventId);
+    }
+
+    function regPath(uid, eventId) {
+      return /databases/$(database)/documents/users/$(uid)/registrations/$(eventId);
+    }
+
+    function isDecrementedByOne(oldVal, newVal) {
+      return newVal is int
+        && newVal >= 0
+        && ((oldVal > 0 && newVal == oldVal - 1) || (oldVal == 0 && newVal == 0));
+    }
+
+    function userExists(uid) {
+      return exists(userPath(uid));
+    }
+
+    function userDoc(uid) {
+      return get(userPath(uid)).data;
+    }
+
+    function hasStudentProfile(uid) {
+      return isSelf(uid)
+        && userExists(uid)
+        && userDoc(uid).accountType == 'student';
+    }
+
+    function hasAdminProfile(uid) {
+      return isSelf(uid)
+        && userExists(uid)
+        && userDoc(uid).accountType == 'admin';
+    }
+
+    // Trusted university admin check: accountType == 'university_admin' cannot
+    // be self-assigned on create or update; must be provisioned via Console/Admin SDK.
+    function isUniversityAdmin() {
+      return signedIn()
+        && userExists(request.auth.uid)
+        && userDoc(request.auth.uid).accountType == 'university_admin';
+    }
+
+    function isVerifiedOrganiser(uid) {
+      return hasAdminProfile(uid)
+        && userDoc(uid).get('verificationStatus', 'pending') == 'verified';
+    }
+
+    function isNotSuspendedOrganiser(uid) {
+      return hasAdminProfile(uid)
+        && userDoc(uid).get('verificationStatus', 'pending') != 'suspended';
+    }
+
+    // Community document IDs are the owning organiser's Firebase Auth UID.
+    function ownsCommunity(uid) {
+      return hasAdminProfile(uid)
+        && exists(communityPath(uid))
+        && get(communityPath(uid)).data.createdBy == uid;
+    }
+
+    function ownsEvent(eventData) {
+      return signedIn()
+        && eventData.communityId == request.auth.uid
+        && ownsCommunity(request.auth.uid);
+    }
+
+    function isAdminForEvent(eventId) {
+      return signedIn()
+        && eventId is string
+        && exists(eventPath(eventId))
+        && get(eventPath(eventId)).data.communityId == request.auth.uid
+        && get(eventPath(eventId)).data.createdBy == request.auth.uid
+        && ownsCommunity(request.auth.uid);
+    }
+
+    // -----------------------------------------------------------------------
+    // User profiles
+    // -----------------------------------------------------------------------
+
+    match /users/{uid} {
+      // Users read only their own profile; University Admins can read profiles for moderation.
+      allow get: if isSelf(uid) || isUniversityAdmin();
+      allow list: if isUniversityAdmin();
+
+      // Self-registration is strictly limited to 'student' or 'admin' (unverified pending).
+      // 'university_admin' can NEVER be self-assigned from the client.
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasAll([
+          'name', 'email', 'accountType', 'interests', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'name', 'email', 'accountType', 'interests', 'verificationStatus',
+          'department', 'academicYear', 'onboardingCompleted',
+          'personalisedRecommendationsEnabled', 'recommendationNotificationsEnabled',
+          'eventRemindersEnabled', 'followedOrganisationIds',
+          'dismissedEventIds', 'interestedEventIds', 'fcmToken',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.email is string
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.interests is list
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && (
+          (
+            request.resource.data.accountType == 'student'
+            && !existsAfter(communityPath(uid))
+          )
+          ||
+          (
+            request.resource.data.accountType == 'admin'
+            && request.resource.data.get('verificationStatus', 'pending') == 'pending'
+            && existsAfter(communityPath(uid))
+            && getAfter(communityPath(uid)).data.createdBy == uid
+          )
+        );
+
+      // Users can update only their own permitted profile, preference, and FCM token fields.
+      // accountType, email, createdAt, and verificationStatus are protected from self-modification.
+      allow update: if (
+        isSelf(uid)
+        && request.resource.data.accountType == resource.data.accountType
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.get('verificationStatus', 'pending')
+            == resource.data.get('verificationStatus', 'pending')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'interests', 'department', 'academicYear',
+          'onboardingCompleted', 'personalisedRecommendationsEnabled',
+          'recommendationNotificationsEnabled', 'eventRemindersEnabled',
+          'followedOrganisationIds', 'dismissedEventIds', 'interestedEventIds',
+          'fcmToken', 'idCardStatus', 'idCardUploadedAt',
+          'idCardStorageType', 'idCardImageReference', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.interests is list
+        && request.resource.data.get('department', '') is string
+        && request.resource.data.get('academicYear', '') is string
+        && request.resource.data.get('onboardingCompleted', false) is bool
+        && request.resource.data.get('personalisedRecommendationsEnabled', true) is bool
+        && request.resource.data.get('recommendationNotificationsEnabled', true) is bool
+        && request.resource.data.get('eventRemindersEnabled', true) is bool
+        && request.resource.data.get('followedOrganisationIds', []) is list
+        && request.resource.data.get('dismissedEventIds', []) is list
+        && request.resource.data.get('interestedEventIds', []) is list
+        && (
+          request.resource.data.get('fcmToken', null) == null
+          || request.resource.data.get('fcmToken', null) is string
+        )
+        && request.resource.data.get('idCardStatus', 'NOT_UPLOADED') in ['NOT_UPLOADED', 'UPLOADED']
+        && (
+          request.resource.data.get('idCardUploadedAt', null) == null
+          || request.resource.data.get('idCardUploadedAt', null) is timestamp
+        )
+        && (
+          request.resource.data.get('idCardStorageType', null) == null
+          || request.resource.data.get('idCardStorageType', null) in ['LOCAL_DEVICE']
+        )
+        && (
+          request.resource.data.get('idCardImageReference', null) == null
+          || (
+            request.resource.data.get('idCardImageReference', null) is string
+            && request.resource.data.get('idCardImageReference', null).size() <= 256
+          )
+        )
+        && request.resource.data.updatedAt is timestamp
+      ) || (
+        // Only University Admins can change an organiser's verificationStatus.
+        isUniversityAdmin()
+        && request.resource.data.accountType == resource.data.accountType
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['verificationStatus', 'updatedAt'])
+        && request.resource.data.verificationStatus in ['pending', 'verified', 'rejected', 'suspended']
+        && request.resource.data.updatedAt is timestamp
+      );
+
+      allow delete: if false;
+
+      // ---------------------------------------------------------------------
+      // Student registrations
+      // ---------------------------------------------------------------------
+
+      match /registrations/{eventId} {
+        allow get, list: if hasStudentProfile(uid) || isUniversityAdmin();
+
+        allow create: if hasStudentProfile(uid)
+          && request.resource.data.keys().hasAll([
+            'eventId', 'registeredAt', 'communityId', 'studentName', 'studentEmail'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'eventId', 'registeredAt', 'communityId', 'studentName', 'studentEmail',
+            'status', 'ticketToken', 'attended', 'waitlistPosition'
+          ])
+          && request.resource.data.eventId == eventId
+          && request.resource.data.registeredAt is timestamp
+          && request.resource.data.studentName == userDoc(uid).name
+          && request.resource.data.studentEmail == userDoc(uid).email
+          && request.resource.data.get('attended', false) == false
+          && request.resource.data.get('status', 'CONFIRMED') in ['CONFIRMED', 'WAITLISTED']
+          && exists(eventPath(eventId))
+          && get(eventPath(eventId)).data.isPublished == true
+          && get(eventPath(eventId)).data.get('isCancelled', false) == false
+          && request.resource.data.communityId == get(eventPath(eventId)).data.communityId
+          && (
+            (
+              request.resource.data.get('status', 'CONFIRMED') == 'CONFIRMED'
+              && getAfter(eventPath(eventId)).data.get('confirmedRegistrationCount', 0)
+                  == get(eventPath(eventId)).data.get('confirmedRegistrationCount', 0) + 1
+            )
+            ||
+            (
+              request.resource.data.get('status', 'CONFIRMED') == 'WAITLISTED'
+              && getAfter(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0)
+                  == get(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) + 1
+            )
+          );
+
+        // Students cannot mark themselves attended or modify ticket/identity fields.
+        // Organisers (or University Admins) may only:
+        //   (a) check in a CONFIRMED registration (attended: false -> true), or
+        //   (b) promote a WAITLISTED registration to CONFIRMED while atomically updating event counters.
+        allow update: if (
+          isAdminForEvent(eventId) || isUniversityAdmin()
+        )
+        && request.resource.data.eventId == resource.data.eventId
+        && request.resource.data.communityId == resource.data.communityId
+        && request.resource.data.studentName == resource.data.studentName
+        && request.resource.data.studentEmail == resource.data.studentEmail
+        && request.resource.data.registeredAt == resource.data.registeredAt
+        && request.resource.data.get('ticketToken', '') == resource.data.get('ticketToken', '')
+        && (
+          (
+            // (a) Check-in only: status & waitlistPosition remain unchanged
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['attended', 'attendedAt', 'checkedInBy'])
+            && resource.data.get('status', 'CONFIRMED') == 'CONFIRMED'
+            && resource.data.get('attended', false) == false
+            && request.resource.data.attended == true
+            && request.resource.data.attendedAt is timestamp
+            && request.resource.data.checkedInBy == request.auth.uid
+          )
+          ||
+          (
+            // (b) Waitlist promotion: WAITLISTED -> CONFIRMED with atomic event counter update
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'waitlistPosition'])
+            && resource.data.get('status', 'CONFIRMED') == 'WAITLISTED'
+            && request.resource.data.status == 'CONFIRMED'
+            && request.resource.data.get('waitlistPosition', null) == null
+            && exists(eventPath(eventId))
+            && getAfter(eventPath(eventId)).data.get('confirmedRegistrationCount', 0)
+                == get(eventPath(eventId)).data.get('confirmedRegistrationCount', 0) + 1
+            && (
+              (
+                get(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) > 0
+                && getAfter(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0)
+                    == get(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) - 1
+              )
+              || (
+                get(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) == 0
+                && getAfter(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) == 0
+              )
+            )
+          )
+        );
+
+        // Student cancellation must atomically delete their registration AND decrement
+        // the corresponding event counter in the same Firestore transaction.
+        allow delete: if hasStudentProfile(uid)
+          && exists(eventPath(eventId))
+          && resource.data.get('status', 'CONFIRMED') in ['CONFIRMED', 'WAITLISTED']
+          && (
+            (
+              resource.data.get('status', 'CONFIRMED') == 'CONFIRMED'
+              && (
+                (
+                  get(eventPath(eventId)).data.get('confirmedRegistrationCount', 0) > 0
+                  && getAfter(eventPath(eventId)).data.get('confirmedRegistrationCount', 0)
+                      == get(eventPath(eventId)).data.get('confirmedRegistrationCount', 0) - 1
+                )
+                || (
+                  get(eventPath(eventId)).data.get('confirmedRegistrationCount', 0) == 0
+                  && getAfter(eventPath(eventId)).data.get('confirmedRegistrationCount', 0) == 0
+                )
+              )
+            )
+            ||
+            (
+              resource.data.get('status', 'CONFIRMED') == 'WAITLISTED'
+              && (
+                (
+                  get(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) > 0
+                  && getAfter(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0)
+                      == get(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) - 1
+                )
+                || (
+                  get(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) == 0
+                  && getAfter(eventPath(eventId)).data.get('waitlistedRegistrationCount', 0) == 0
+                )
+              )
+            )
+          );
+      }
+
+      // ---------------------------------------------------------------------
+      // Student bookmarks
+      // ---------------------------------------------------------------------
+
+      match /bookmarks/{eventId} {
+        allow read: if hasStudentProfile(uid);
+
+        allow create: if hasStudentProfile(uid)
+          && request.resource.data.keys().hasAll(['savedAt'])
+          && request.resource.data.keys().hasOnly(['savedAt'])
+          && request.resource.data.savedAt is timestamp
+          && exists(eventPath(eventId))
+          && get(eventPath(eventId)).data.isPublished == true;
+
+        allow update: if false;
+        allow delete: if hasStudentProfile(uid);
+      }
+
+      // ---------------------------------------------------------------------
+      // User notifications
+      // ---------------------------------------------------------------------
+
+      match /notifications/{notificationId} {
+        allow get, list: if isSelf(uid);
+        allow update: if isSelf(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+          && request.resource.data.isRead is bool;
+        allow create: if isSelf(uid) || isUniversityAdmin() || hasAdminProfile(request.auth.uid);
+        allow delete: if isSelf(uid);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Communities / Verified Organisations
+    // -----------------------------------------------------------------------
+
+    match /communities/{communityId} {
+      allow create: if isSelf(communityId)
+        && getAfter(userPath(communityId)).data.accountType == 'admin'
+        && request.resource.data.get('isVerified', false) == false
+        && request.resource.data.get('verificationStatus', 'pending') == 'pending'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.category is string
+        && request.resource.data.createdBy == communityId
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+
+      allow get, list: if signedIn();
+
+      allow update: if (
+        // Organiser updates profile info (cannot self-verify)
+        isSelf(communityId)
+        && hasAdminProfile(communityId)
+        && resource.data.createdBy == communityId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
+        && request.resource.data.get('verificationStatus', 'pending')
+            == resource.data.get('verificationStatus', 'pending')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'description', 'category', 'organisationType', 'department', 'logoUrl', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.updatedAt is timestamp
+      ) || (
+        // Authenticated user atomically updating followerCount (+1 / -1) in the same
+        // transaction that adds/removes this communityId in users/{uid}.followedOrganisationIds.
+        signedIn()
+        && userExists(request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount'])
+        && request.resource.data.followerCount is int
+        && request.resource.data.followerCount >= 0
+        && (
+          (
+            request.resource.data.followerCount == resource.data.get('followerCount', 0) + 1
+            && !(communityId in userDoc(request.auth.uid).get('followedOrganisationIds', []))
+            && communityId in getAfter(userPath(request.auth.uid)).data.get('followedOrganisationIds', [])
+          )
+          ||
+          (
+            (
+              (
+                resource.data.get('followerCount', 0) > 0
+                && request.resource.data.followerCount == resource.data.get('followerCount', 0) - 1
+              )
+              || (
+                resource.data.get('followerCount', 0) == 0
+                && request.resource.data.followerCount == 0
+              )
+            )
+            && communityId in userDoc(request.auth.uid).get('followedOrganisationIds', [])
+            && !(communityId in getAfter(userPath(request.auth.uid)).data.get('followedOrganisationIds', []))
+          )
+        )
+      ) || (
+        // University Admin verification updates
+        isUniversityAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['isVerified', 'verificationStatus', 'updatedAt'])
+        && request.resource.data.isVerified is bool
+        && request.resource.data.verificationStatus in ['pending', 'verified', 'rejected', 'suspended']
+        && request.resource.data.updatedAt is timestamp
+      );
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Organiser Verification Requests (Private to Owner & University Admin)
+    // -----------------------------------------------------------------------
+
+    match /organiser_verifications/{uid} {
+      allow get: if isSelf(uid) || isUniversityAdmin();
+      allow list: if isUniversityAdmin();
+
+      allow create: if isSelf(uid)
+        && hasAdminProfile(uid)
+        && request.resource.data.organiserUid == uid
+        && request.resource.data.communityId == uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.reviewedBy == null
+        && request.resource.data.reviewedAt == null;
+
+      allow update: if (
+        // Organiser can resubmit only if currently PENDING or REJECTED (never if SUSPENDED)
+        isSelf(uid)
+        && hasAdminProfile(uid)
+        && resource.data.status in ['PENDING', 'REJECTED']
+        && request.resource.data.organiserUid == uid
+        && request.resource.data.communityId == uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.reviewedBy == null
+        && request.resource.data.reviewedAt == null
+      ) || (
+        // University Admin reviews verification requests
+        isUniversityAdmin()
+        && request.resource.data.status in ['PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED']
+      );
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Events
+    // -----------------------------------------------------------------------
+
+    match /events/{eventId} {
+      allow get, list: if signedIn()
+        && (
+          resource.data.isPublished == true
+          || ownsEvent(resource.data)
+          || isUniversityAdmin()
+        );
+
+      // University Admins may create approved/seeded events directly;
+      // Organisers create events as DRAFT or SUBMITTED with isPublished == false.
+      // Suspended organisers are blocked from creating events.
+      allow create: if isUniversityAdmin() || (
+        signedIn()
+        && ownsCommunity(request.auth.uid)
+        && isNotSuspendedOrganiser(request.auth.uid)
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.category is string
+        && request.resource.data.venue is string
+        && request.resource.data.startAt is timestamp
+        && request.resource.data.endAt is timestamp
+        && request.resource.data.endAt > request.resource.data.startAt
+        && request.resource.data.communityId == request.auth.uid
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.isPublished == false
+        && request.resource.data.get('confirmedRegistrationCount', 0) == 0
+        && request.resource.data.get('waitlistedRegistrationCount', 0) == 0
+        && request.resource.data.get('approvalStatus', 'DRAFT') in ['DRAFT', 'SUBMITTED']
+      );
+
+      // (1) University Admin moderation/approval updates (viewCount is non-authoritative and read-only to students)
+      allow update: if isUniversityAdmin();
+
+      // (2) Owning organiser updates own event OR promotes a waitlisted registration
+      allow update: if ownsEvent(resource.data)
+        && isNotSuspendedOrganiser(request.auth.uid)
+        && (
+          (
+            request.resource.data.communityId == resource.data.communityId
+            && request.resource.data.createdBy == resource.data.createdBy
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.get('confirmedRegistrationCount', 0)
+                == resource.data.get('confirmedRegistrationCount', 0)
+            && request.resource.data.get('waitlistedRegistrationCount', 0)
+                == resource.data.get('waitlistedRegistrationCount', 0)
+            && request.resource.data.get('reviewedBy', null) == resource.data.get('reviewedBy', null)
+            && request.resource.data.get('reviewedAt', null) == resource.data.get('reviewedAt', null)
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.endAt > request.resource.data.startAt
+            && request.resource.data.updatedAt is timestamp
+            && (
+              (
+                request.resource.data.isPublished == false
+                && request.resource.data.get('approvalStatus', 'DRAFT') in [
+                  resource.data.get('approvalStatus', 'DRAFT'), 'DRAFT', 'SUBMITTED', 'CANCELLED'
+                ]
+              )
+              || (
+                isVerifiedOrganiser(request.auth.uid)
+                && resource.data.get('approvalStatus', 'DRAFT') in ['APPROVED', 'PUBLISHED']
+                && request.resource.data.get('approvalStatus', 'DRAFT') in ['APPROVED', 'PUBLISHED']
+              )
+            )
+          )
+          ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['confirmedRegistrationCount', 'waitlistedRegistrationCount'])
+            && request.resource.data.confirmedRegistrationCount is int
+            && request.resource.data.confirmedRegistrationCount
+                == resource.data.get('confirmedRegistrationCount', 0) + 1
+            && (
+              resource.data.get('capacity', null) == null
+              || request.resource.data.confirmedRegistrationCount <= resource.data.capacity
+            )
+            && isDecrementedByOne(
+              resource.data.get('waitlistedRegistrationCount', 0),
+              request.resource.data.waitlistedRegistrationCount
+            )
+          )
+        );
+
+      // (3a) Student atomically updates confirmedRegistrationCount (+1 or -1)
+      // in the same transaction that creates or deletes their own CONFIRMED registration.
+      allow update: if hasStudentProfile(request.auth.uid)
+        && resource.data.isPublished == true
+        && resource.data.get('isCancelled', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedRegistrationCount'])
+        && (
+          (
+            request.resource.data.confirmedRegistrationCount is int
+            && request.resource.data.confirmedRegistrationCount
+                == resource.data.get('confirmedRegistrationCount', 0) + 1
+            && (
+              resource.data.get('capacity', null) == null
+              || request.resource.data.confirmedRegistrationCount <= resource.data.capacity
+            )
+            && !exists(regPath(request.auth.uid, eventId))
+            && existsAfter(regPath(request.auth.uid, eventId))
+            && getAfter(regPath(request.auth.uid, eventId)).data.status == 'CONFIRMED'
+          )
+          ||
+          (
+            isDecrementedByOne(
+              resource.data.get('confirmedRegistrationCount', 0),
+              request.resource.data.confirmedRegistrationCount
+            )
+            && exists(regPath(request.auth.uid, eventId))
+            && get(regPath(request.auth.uid, eventId)).data.status == 'CONFIRMED'
+            && !existsAfter(regPath(request.auth.uid, eventId))
+          )
+        );
+
+      // (3b) Student atomically updates waitlistedRegistrationCount (+1 or -1)
+      // in the same transaction that creates or deletes their own WAITLISTED registration.
+      allow update: if hasStudentProfile(request.auth.uid)
+        && resource.data.isPublished == true
+        && resource.data.get('isCancelled', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['waitlistedRegistrationCount'])
+        && (
+          (
+            request.resource.data.waitlistedRegistrationCount is int
+            && request.resource.data.waitlistedRegistrationCount
+                == resource.data.get('waitlistedRegistrationCount', 0) + 1
+            && resource.data.get('capacity', null) != null
+            && resource.data.get('confirmedRegistrationCount', 0) >= resource.data.capacity
+            && !exists(regPath(request.auth.uid, eventId))
+            && existsAfter(regPath(request.auth.uid, eventId))
+            && getAfter(regPath(request.auth.uid, eventId)).data.status == 'WAITLISTED'
+          )
+          ||
+          (
+            isDecrementedByOne(
+              resource.data.get('waitlistedRegistrationCount', 0),
+              request.resource.data.waitlistedRegistrationCount
+            )
+            && exists(regPath(request.auth.uid, eventId))
+            && get(regPath(request.auth.uid, eventId)).data.status == 'WAITLISTED'
+            && !existsAfter(regPath(request.auth.uid, eventId))
+          )
+        );
+
+      allow delete: if ownsEvent(resource.data) || isUniversityAdmin();
+    }
+
+    // -----------------------------------------------------------------------
+    // Moderation Reports, Feedback, Certificates, Teams, Announcements
+    // -----------------------------------------------------------------------
+
+    match /moderation_reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.reportedBy == request.auth.uid
+        && request.resource.data.status == 'OPEN';
+      allow get, list, update: if isUniversityAdmin();
+      allow delete: if false;
+    }
+
+    match /event_feedback/{feedbackId} {
+      allow get, list: if signedIn();
+      allow create: if hasStudentProfile(request.auth.uid)
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.overallRating is int
+        && request.resource.data.overallRating >= 1
+        && request.resource.data.overallRating <= 5
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid)/registrations/$(request.resource.data.eventId))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)/registrations/$(request.resource.data.eventId)).data.attended == true;
+      allow update: if (
+        // Event owner reporting inappropriate feedback (cannot un-report or hide)
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isReported', 'reportReason'])
+        && request.resource.data.isReported == true
+        && request.resource.data.reportReason is string
+      ) || isUniversityAdmin();
+      allow delete: if false;
+    }
+
+    match /certificates/{certId} {
+      allow get, list: if signedIn()
+        && (
+          resource.data.studentId == request.auth.uid
+          || isAdminForEvent(resource.data.eventId)
+          || isUniversityAdmin()
+        );
+      allow create: if signedIn()
+        && isAdminForEvent(request.resource.data.eventId)
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.studentId)/registrations/$(request.resource.data.eventId))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.studentId)/registrations/$(request.resource.data.eventId)).data.attended == true;
+      allow update, delete: if false;
+    }
+
+    match /event_teams/{teamId} {
+      allow get, list: if signedIn();
+      allow create: if hasStudentProfile(request.auth.uid)
+        && request.resource.data.leaderId == request.auth.uid;
+      allow update: if hasStudentProfile(request.auth.uid)
+        && (
+          resource.data.leaderId == request.auth.uid
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'pendingRequestUserIds', 'pendingRequestUserNames', 'memberIds', 'memberNames', 'leaderId', 'leaderName'
+          ])
+        );
+      allow delete: if hasStudentProfile(request.auth.uid)
+        && resource.data.leaderId == request.auth.uid;
+    }
+
+    match /announcements/{announcementId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isUniversityAdmin();
+    }
+
+    // -----------------------------------------------------------------------
+    // Collection-group registration reads
+    // -----------------------------------------------------------------------
+
+    match /{documentPath=**}/registrations/{registrationId} {
+      allow get, list: if signedIn()
+        && (
+          isUniversityAdmin()
+          || (
+            ownsCommunity(request.auth.uid)
+            && resource.data.communityId == request.auth.uid
+            && isAdminForEvent(resource.data.eventId)
+          )
+        );
+    }
+  }
+}

@@ -1,5 +1,6 @@
 package com.greenstage.data.repository
 
+import com.greenstage.data.model.IdCardStatus
 import com.greenstage.data.model.User
 
 interface UserRepository {
@@ -27,4 +28,11 @@ interface UserRepository {
     ): Result<Unit>
 
     suspend fun updateFcmToken(token: String): Result<Unit>
+
+    suspend fun updateIdCardMetadata(
+        status: IdCardStatus,
+        uploadedAt: Long?,
+        storageType: String?,
+        imageReference: String?
+    ): Result<Unit>
 }

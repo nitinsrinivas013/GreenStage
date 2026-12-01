@@ -253,6 +253,19 @@ class UniversityAdminViewModel(
         }
     }
 
+    fun seedDemoEvents() {
+        val adminUser = (_uiState.value as? UniversityAdminUiState.Success)?.adminUser ?: return
+        viewModelScope.launch {
+            val report = com.greenstage.data.seed.DemoEventSeeder.seedIfMissing(
+                eventRepository = eventRepository,
+                currentUser = adminUser
+            )
+            val summary = "Demo seed complete: ${report.createdCount} created, ${report.skippedExistingCount} already present" +
+                if (report.failedCount > 0) ", ${report.failedCount} failed." else "."
+            loadAll(actionMessage = summary)
+        }
+    }
+
     fun logout() {
         viewModelScope.launch { authRepository.logout() }
     }

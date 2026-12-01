@@ -8,8 +8,11 @@ import com.greenstage.ai.LocalSemanticAiService
 import com.greenstage.data.model.Event
 import com.greenstage.data.model.EventApprovalStatus
 import com.greenstage.data.model.VerificationStatus
+import com.greenstage.data.policy.IdCardGateResult
+import com.greenstage.data.policy.IdCardPolicy
 import com.greenstage.data.repository.CommunityRepository
 import com.greenstage.data.repository.EventRepository
+import com.greenstage.data.repository.IdCardImageRepository
 import com.greenstage.data.repository.UserRepository
 import com.greenstage.moderation.EventLegitimacyValidator
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +25,9 @@ class CreateEventViewModel(
     private val eventRepository: EventRepository,
     private val communityRepository: CommunityRepository,
     private val aiService: EventAiService = LocalSemanticAiService(),
-    private val userRepository: UserRepository? = null
+    private val userRepository: UserRepository? = null,
+    private val idCardImageRepository: IdCardImageRepository? = null,
+    private val demoMode: Boolean = IdCardPolicy.isDemoMode()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CreateEventUiState())
@@ -133,7 +138,27 @@ class CreateEventViewModel(
             if (verStatus == VerificationStatus.SUSPENDED) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    errorMessage = "Your organiser account is suspended and cannot create events."
+                    errorMessage = "Your organiser account is suspended and cannot create events.",
+                    requiresIdCardUpload = false
+                )
+                return@launch
+            }
+
+            val hasLocalIdCard = if (user != null && idCardImageRepository != null) {
+                idCardImageRepository.hasReadableIdCard(user.id, user.idCardImageReference)
+            } else {
+                false
+            }
+            val idGate = IdCardPolicy.checkOrganiserEventAction(
+                user = user,
+                hasReadableLocalImage = hasLocalIdCard,
+                demoMode = demoMode
+            )
+            if (idGate is IdCardGateResult.Blocked) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    errorMessage = idGate.message,
+                    requiresIdCardUpload = true
                 )
                 return@launch
             }
@@ -213,12 +238,21 @@ class CreateEventViewModel(
         private val eventRepository: EventRepository,
         private val communityRepository: CommunityRepository,
         private val aiService: EventAiService = LocalSemanticAiService(),
-        private val userRepository: UserRepository? = null
+        private val userRepository: UserRepository? = null,
+        private val idCardImageRepository: IdCardImageRepository? = null,
+        private val demoMode: Boolean = IdCardPolicy.isDemoMode()
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(CreateEventViewModel::class.java)) {
-                return CreateEventViewModel(eventRepository, communityRepository, aiService, userRepository) as T
+                return CreateEventViewModel(
+                    eventRepository = eventRepository,
+                    communityRepository = communityRepository,
+                    aiService = aiService,
+                    userRepository = userRepository,
+                    idCardImageRepository = idCardImageRepository,
+                    demoMode = demoMode
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

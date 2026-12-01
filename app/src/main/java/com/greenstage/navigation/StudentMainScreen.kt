@@ -100,6 +100,11 @@ fun StudentMainScreen(
     recommendationEngine: EventRecommendationEngine = EventRecommendationEngine()
 ) {
     val studentNavController = rememberNavController()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resolvedIdCardRepo = remember(context) {
+        (context.applicationContext as? com.greenstage.app.GreenStageApplication)?.idCardImageRepository
+            ?: com.greenstage.data.source.local.LocalIdCardImageRepository(context.applicationContext)
+    }
     val navBackStackEntry by studentNavController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
@@ -215,14 +220,45 @@ fun StudentMainScreen(
 
             composable(Routes.STUDENT_PROFILE) {
                 val viewModel: ProfileViewModel = viewModel(
-                    factory = ProfileViewModel.Factory(userRepository, authRepository)
+                    factory = ProfileViewModel.Factory(
+                        userRepository = userRepository,
+                        authRepository = authRepository,
+                        registrationRepository = registrationRepository,
+                        eventRepository = eventRepository
+                    )
                 )
                 ProfileScreen(
                     viewModel = viewModel,
                     onOpenSettings = { studentNavController.navigate(Routes.STUDENT_SETTINGS) },
                     onOpenCertificates = { studentNavController.navigate(Routes.STUDENT_CERTIFICATES) },
                     onOpenOrganisations = { studentNavController.navigate(Routes.STUDENT_ORGANISATIONS) },
-                    onOpenCalendar = { studentNavController.navigate(Routes.STUDENT_CALENDAR) }
+                    onOpenCalendar = { studentNavController.navigate(Routes.STUDENT_CALENDAR) },
+                    onOpenIdCard = { studentNavController.navigate(Routes.STUDENT_ID_CARD) },
+                    onOpenQrTicket = { evId ->
+                        studentNavController.navigate(String.format(Routes.STUDENT_QR_TICKET_ROUTE, evId))
+                    }
+                )
+            }
+
+            composable(Routes.STUDENT_ID_CARD) {
+                com.greenstage.ui.idcard.UniversityIdCardScreen(
+                    userRepository = userRepository,
+                    idCardImageRepository = resolvedIdCardRepo,
+                    onBack = { studentNavController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Routes.STUDENT_QR_TICKET,
+                arguments = listOf(navArgument(Routes.ARG_EVENT_ID) { type = NavType.StringType })
+            ) { backStackEntry ->
+                val eventId = backStackEntry.arguments?.getString(Routes.ARG_EVENT_ID) ?: ""
+                com.greenstage.ui.qr.QrTicketDetailsScreen(
+                    eventId = eventId,
+                    eventRepository = eventRepository,
+                    registrationRepository = registrationRepository,
+                    userRepository = userRepository,
+                    onBack = { studentNavController.popBackStack() }
                 )
             }
 
@@ -344,7 +380,8 @@ fun StudentMainScreen(
                         communityRepository = communityRepository,
                         feedbackRepository = feedbackRepository,
                         certificateRepository = certificateRepository,
-                        moderationRepository = moderationRepository
+                        moderationRepository = moderationRepository,
+                        idCardImageRepository = resolvedIdCardRepo
                     )
                 )
                 EventDetailsDialog(

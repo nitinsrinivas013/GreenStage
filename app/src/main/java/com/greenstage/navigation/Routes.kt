@@ -37,6 +37,9 @@ object Routes {
     const val STUDENT_NOTIFICATIONS = "student/notifications"
     const val STUDENT_TEAMS = "student/teams/{eventId}"
     const val STUDENT_TEAMS_ROUTE = "student/teams/%s"
+    const val STUDENT_ID_CARD = "student/id-card"
+    const val STUDENT_QR_TICKET = "student/qr/{eventId}"
+    const val STUDENT_QR_TICKET_ROUTE = "student/qr/%s"
 
     const val STUDENT_EVENT_DETAILS = "student/event/{eventId}"
     const val STUDENT_EVENT_DETAILS_PATTERN = "student/event/"
@@ -47,6 +50,7 @@ object Routes {
     const val ADMIN_CREATE_EVENT = "admin/create-event"
     const val ADMIN_MY_EVENTS = "admin/my-events"
     const val ADMIN_PROFILE = "admin/profile"
+    const val ADMIN_ID_CARD = "admin/id-card"
     const val ADMIN_VERIFICATION = "admin/verification"
     const val ADMIN_ANALYTICS = "admin/analytics"
     const val ADMIN_CHECK_IN = "admin/event/{eventId}/checkin"

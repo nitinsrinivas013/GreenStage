@@ -153,4 +153,28 @@ class FirebaseUserRepository(
         }
         Unit
     }
+
+    override suspend fun updateIdCardMetadata(
+        status: com.greenstage.data.model.IdCardStatus,
+        uploadedAt: Long?,
+        storageType: String?,
+        imageReference: String?
+    ): Result<Unit> = runCatching {
+        val uid = currentUid()
+        val safeStatus = when (status) {
+            com.greenstage.data.model.IdCardStatus.UPLOADED -> "UPLOADED"
+            else -> "NOT_UPLOADED"
+        }
+        val updates = mapOf(
+            "idCardStatus" to safeStatus,
+            "idCardUploadedAt" to uploadedAt?.toTimestamp(),
+            "idCardStorageType" to storageType,
+            "idCardImageReference" to imageReference,
+            "updatedAt" to System.currentTimeMillis().toTimestamp()
+        )
+        firestore.collection("users").document(uid).update(updates).await()
+        Unit
+    }.recoverCatching { throwable ->
+        throw Exception(FirebaseErrorMapper.map(throwable))
+    }
 }

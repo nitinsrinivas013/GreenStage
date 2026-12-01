@@ -3,7 +3,10 @@ package com.greenstage.ui.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.greenstage.data.model.AccountType
 import com.greenstage.data.repository.AuthRepository
+import com.greenstage.data.repository.EventRepository
+import com.greenstage.data.repository.RegistrationRepository
 import com.greenstage.data.repository.UserRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +15,9 @@ import kotlinx.coroutines.launch
 
 class ProfileViewModel(
     private val userRepository: UserRepository,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val registrationRepository: RegistrationRepository? = null,
+    private val eventRepository: EventRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<ProfileUiState>(ProfileUiState.Loading)
@@ -28,7 +33,21 @@ class ProfileViewModel(
             val result = userRepository.getCurrentUser()
             result.fold(
                 onSuccess = { user ->
-                    _uiState.value = ProfileUiState.Success(user)
+                    val tickets = if (
+                        user.accountType == AccountType.STUDENT &&
+                        registrationRepository != null &&
+                        eventRepository != null
+                    ) {
+                        val regs = registrationRepository.getCurrentUserRegistrations().getOrDefault(emptyList())
+                        regs.mapNotNull { reg ->
+                            eventRepository.getEvent(reg.eventId).getOrNull()?.let { event ->
+                                RegisteredEventTicket(event = event, registration = reg)
+                            }
+                        }.sortedBy { it.event.startAt }
+                    } else {
+                        emptyList()
+                    }
+                    _uiState.value = ProfileUiState.Success(user, tickets)
                 },
                 onFailure = { error ->
                     _uiState.value = ProfileUiState.Error(
@@ -47,12 +66,19 @@ class ProfileViewModel(
 
     class Factory(
         private val userRepository: UserRepository,
-        private val authRepository: AuthRepository
+        private val authRepository: AuthRepository,
+        private val registrationRepository: RegistrationRepository? = null,
+        private val eventRepository: EventRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(ProfileViewModel::class.java)) {
-                return ProfileViewModel(userRepository, authRepository) as T
+                return ProfileViewModel(
+                    userRepository = userRepository,
+                    authRepository = authRepository,
+                    registrationRepository = registrationRepository,
+                    eventRepository = eventRepository
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

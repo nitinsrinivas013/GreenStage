@@ -26,7 +26,8 @@ sealed interface EventUiState {
         val hasSubmittedFeedback: Boolean = false,
         val studentCertificate: EventCertificate? = null,
         val currentUserId: String = "",
-        val actionSuccess: String? = null
+        val actionSuccess: String? = null,
+        val requiresIdCardUpload: Boolean = false
     ) : EventUiState
     data class Error(val message: String) : EventUiState
 }

@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +66,8 @@ fun ProfileScreen(
     onOpenCalendar: () -> Unit = {},
     onOpenVerification: () -> Unit = {},
     onOpenAnalytics: () -> Unit = {},
+    onOpenIdCard: () -> Unit = {},
+    onOpenQrTicket: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -95,7 +99,7 @@ fun ProfileScreen(
                         .fillMaxSize()
                         .padding(paddingValues)
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
+                        .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     ScreenHeading(
@@ -188,9 +192,112 @@ fun ProfileScreen(
                                 contentColor = OnSurfaceCard,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            GreenStageButton(
+                                text = "University ID Card (${user.idCardStatus.name})",
+                                onClick = onOpenIdCard,
+                                containerColor = SoftYellow,
+                                contentColor = OnSurfaceCard,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        // My Event QR Codes section
+                        OffsetShadowCard(
+                            modifier = Modifier.fillMaxWidth().border(2.dp, Outline, RoundedCornerShape(8.dp)),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = CardDefaults.cardColors(containerColor = SurfaceCard)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "My Event QR Codes",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OnSurfaceCard
+                                )
+                                HorizontalDivider(thickness = 2.dp, color = OutlineVariant)
+                                val dateFmt = androidx.compose.runtime.remember {
+                                    java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault())
+                                }
+                                if (state.registeredTickets.isEmpty()) {
+                                    Text(
+                                        text = "No registered events yet. Register for an upcoming event to unlock your QR attendance pass.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = OnSurfaceVariant
+                                    )
+                                } else {
+                                    state.registeredTickets.forEach { ticket ->
+                                        val isConfirmed = ticket.registration.status == com.greenstage.data.model.RegistrationStatus.CONFIRMED &&
+                                            ticket.registration.ticketToken.isNotBlank()
+                                        val attendanceLabel = if (ticket.registration.attended) "CHECKED_IN" else "NOT_CHECKED_IN"
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(1.dp, OutlineVariant, RoundedCornerShape(6.dp))
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = ticket.event.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = OnSurfaceCard
+                                            )
+                                            Text(
+                                                text = "${dateFmt.format(java.util.Date(ticket.event.startAt))} • ${ticket.event.venue}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = OnSurfaceVariant
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                StatusPill(
+                                                    text = ticket.registration.status.name,
+                                                    backgroundColor = if (isConfirmed) PowderBlue else SoftYellow,
+                                                    textColor = OnSurfaceCard
+                                                )
+                                                StatusPill(
+                                                    text = attendanceLabel,
+                                                    backgroundColor = if (ticket.registration.attended) com.greenstage.app.ui.theme.Secondary.copy(alpha = 0.35f) else Surface,
+                                                    textColor = OnSurfaceCard
+                                                )
+                                            }
+                                            if (isConfirmed) {
+                                                GreenStageButton(
+                                                    text = "View QR Code",
+                                                    onClick = { onOpenQrTicket(ticket.event.id) },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = when (ticket.registration.status) {
+                                                        com.greenstage.data.model.RegistrationStatus.WAITLISTED ->
+                                                            "QR code unlocks when promoted from waitlist."
+                                                        com.greenstage.data.model.RegistrationStatus.CANCELLED ->
+                                                            "Registration cancelled — QR unavailable."
+                                                        else -> "QR pass unavailable."
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = OnSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else if (user.accountType == AccountType.ADMIN) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GreenStageButton(
+                                text = "University ID Card (${user.idCardStatus.name})",
+                                onClick = onOpenIdCard,
+                                containerColor = SoftYellow,
+                                contentColor = OnSurfaceCard,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             GreenStageButton(
                                 text = "Organiser Verification (${user.verificationStatus.name})",
                                 onClick = onOpenVerification,
@@ -238,6 +345,8 @@ fun ProfileScreen(
                         color = OnSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }

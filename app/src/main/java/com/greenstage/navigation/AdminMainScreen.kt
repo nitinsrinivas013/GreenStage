@@ -83,6 +83,11 @@ fun AdminMainScreen(
     eventAiService: EventAiService = LocalSemanticAiService()
 ) {
     val adminNavController = rememberNavController()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resolvedIdCardRepo = androidx.compose.runtime.remember(context) {
+        (context.applicationContext as? com.greenstage.app.GreenStageApplication)?.idCardImageRepository
+            ?: com.greenstage.data.source.local.LocalIdCardImageRepository(context.applicationContext)
+    }
     val navBackStackEntry by adminNavController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
@@ -166,7 +171,8 @@ fun AdminMainScreen(
                         eventRepository = eventRepository,
                         communityRepository = communityRepository,
                         aiService = eventAiService,
-                        userRepository = userRepository
+                        userRepository = userRepository,
+                        idCardImageRepository = resolvedIdCardRepo
                     )
                 )
                 CreateEventScreen(
@@ -188,7 +194,16 @@ fun AdminMainScreen(
                 ProfileScreen(
                     viewModel = viewModel,
                     onOpenVerification = { adminNavController.navigate(Routes.ADMIN_VERIFICATION) },
-                    onOpenAnalytics = { adminNavController.navigate(Routes.ADMIN_ANALYTICS) }
+                    onOpenAnalytics = { adminNavController.navigate(Routes.ADMIN_ANALYTICS) },
+                    onOpenIdCard = { adminNavController.navigate(Routes.ADMIN_ID_CARD) }
+                )
+            }
+
+            composable(Routes.ADMIN_ID_CARD) {
+                com.greenstage.ui.idcard.UniversityIdCardScreen(
+                    userRepository = userRepository,
+                    idCardImageRepository = resolvedIdCardRepo,
+                    onBack = { adminNavController.popBackStack() }
                 )
             }
 

@@ -20,6 +20,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val aiUrl = project.findProperty("AI_BACKEND_URL")?.toString() ?: ""
         buildConfigField("String", "AI_BACKEND_URL", "\"$aiUrl\"")
+        buildConfigField("Boolean", "DEMO_MODE", "true")
     }
 
     buildTypes {

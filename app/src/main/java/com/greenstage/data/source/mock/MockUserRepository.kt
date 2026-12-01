@@ -112,4 +112,25 @@ internal class MockUserRepository(
             dataSource.users[userId] = user.copy(fcmToken = token)
         }
     }
+
+    override suspend fun updateIdCardMetadata(
+        status: com.greenstage.data.model.IdCardStatus,
+        uploadedAt: Long?,
+        storageType: String?,
+        imageReference: String?
+    ): Result<Unit> = runCatching {
+        synchronized(dataSource.lock) {
+            val userId = dataSource.currentUserId ?: error("No authenticated user.")
+            val user = dataSource.users[userId] ?: error("User profile not found.")
+            val updated = user.copy(
+                idCardStatus = status,
+                idCardUploadedAt = uploadedAt,
+                idCardStorageType = storageType,
+                idCardImageReference = imageReference,
+                updatedAt = System.currentTimeMillis()
+            )
+            dataSource.users[userId] = updated
+            dataSource.authState.value = AuthState.Authenticated(updated)
+        }
+    }
 }

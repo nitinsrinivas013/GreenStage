@@ -69,6 +69,10 @@ class GreenStageApplication : Application() {
         EventRecommendationEngine(eventAiService)
     }
 
+    val idCardImageRepository: com.greenstage.data.repository.IdCardImageRepository by lazy {
+        com.greenstage.data.source.local.LocalIdCardImageRepository(applicationContext)
+    }
+
     val authRepository: AuthRepository by lazy {
         if (USE_MOCK_REPOSITORIES) MockAuthRepository(mockDataSource)
         else FirebaseAuthRepository(firebaseAuth, firebaseFirestore)

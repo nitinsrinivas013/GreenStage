@@ -8,5 +8,6 @@ data class CreateEventUiState(
     val errorMessage: String? = null,
     val isAnalyzingAi: Boolean = false,
     val aiAnalysis: AiEventAnalysis? = null,
-    val moderationWarnings: List<String> = emptyList()
+    val moderationWarnings: List<String> = emptyList(),
+    val requiresIdCardUpload: Boolean = false
 )
