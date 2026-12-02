@@ -185,6 +185,9 @@ fun EventDetailsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             CategoryChip(category = event.category)
                             StatusPill(event.approvalStatus.label, approvalColor(event.approvalStatus.name))
+                            com.greenstage.data.model.EventScheduleHelper.resolveTimingStatus(event)?.let { timing ->
+                                StatusPill(timing.label, SoftYellow)
+                            }
                         }
                         Text(
                             text = event.title,
@@ -241,12 +244,15 @@ fun EventDetailsScreen(
                                 Text(event.venue, style = MaterialTheme.typography.bodyLarge, color = OnSurfaceCard)
                             }
                             HorizontalDivider(thickness = 2.dp, color = OutlineVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                val locale = LocalConfiguration.current.locales[0]
-                                val dateFormat = SimpleDateFormat("MMM d, yyyy", locale)
-                                val timeFormat = SimpleDateFormat("h:mm a", locale)
-                                ScheduleColumn("Starts", dateFormat.format(Date(event.startAt)), timeFormat.format(Date(event.startAt)), Modifier.weight(1f))
-                                ScheduleColumn("Ends", dateFormat.format(Date(event.endAt)), timeFormat.format(Date(event.endAt)), Modifier.weight(1f))
+                            if (!com.greenstage.data.model.EventScheduleHelper.hasValidSchedule(event)) {
+                                Text("Schedule not available", style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant)
+                            } else {
+                                Text(
+                                    com.greenstage.data.model.EventScheduleHelper.formatScheduleLine(event),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OnSurfaceCard
+                                )
                             }
                         }
                     }

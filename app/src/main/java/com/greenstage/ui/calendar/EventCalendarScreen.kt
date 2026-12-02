@@ -77,7 +77,9 @@ fun EventCalendarScreen(
     var savedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var communities by remember { mutableStateOf<Map<String, Community>>(emptyMap()) }
 
-    var selectedRangeTab by remember { mutableIntStateOf(0) } // 0: Today, 1: This Week, 2: Upcoming, 3: Registered, 4: Saved
+    var selectedRangeTab by remember { mutableIntStateOf(2) } // 0: Today, 1: This Week, 2: Upcoming, 3: Registered, 4: Saved
+    var displayedMonth by remember { mutableStateOf(java.time.YearMonth.now(java.time.ZoneId.systemDefault())) }
+    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var selectedType by remember { mutableStateOf<String?>(null) }
     var selectedDepartment by remember { mutableStateOf<String?>(null) }
@@ -99,20 +101,28 @@ fun EventCalendarScreen(
     }.timeInMillis
     val endOfWeek = now + 7 * 86_400_000L
 
+    val eventsByDate = remember(events) {
+        com.greenstage.data.model.EventScheduleHelper.publishedEventsByDate(events)
+    }
+
     val filtered = events.filter { ev ->
-        val matchesTab = when (selectedRangeTab) {
-            0 -> ev.startAt in now..endOfToday || (ev.startAt <= now && ev.endAt > now)
-            1 -> ev.startAt in now..endOfWeek
-            2 -> ev.endAt > now
-            3 -> ev.id in registeredIds
-            4 -> ev.id in savedIds
-            else -> true
+        val matchesSelectedDate = if (selectedDate != null) {
+            com.greenstage.data.model.EventScheduleHelper.extractLocalDate(ev) == selectedDate
+        } else {
+            when (selectedRangeTab) {
+                0 -> ev.startAt in now..endOfToday || (ev.startAt <= now && ev.endAt > now)
+                1 -> ev.startAt in now..endOfWeek
+                2 -> ev.endAt > now
+                3 -> ev.id in registeredIds
+                4 -> ev.id in savedIds
+                else -> true
+            }
         }
         val matchesCat = selectedCategory == null || ev.category.equals(selectedCategory, ignoreCase = true)
         val matchesType = selectedType == null || ev.eventType.equals(selectedType, ignoreCase = true)
         val matchesDept = selectedDepartment == null || ev.department.equals(selectedDepartment, ignoreCase = true)
         val matchesOrg = selectedOrgId == null || ev.communityId == selectedOrgId
-        matchesTab && matchesCat && matchesType && matchesDept && matchesOrg
+        matchesSelectedDate && matchesCat && matchesType && matchesDept && matchesOrg
     }.sortedBy { it.startAt }
 
     Scaffold(
@@ -129,7 +139,20 @@ fun EventCalendarScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    ScreenHeading("Campus Schedule", "Browse events by timeframe and export to your device calendar.")
+                    ScreenHeading("Campus Schedule", "Browse events by date, timeframe, or export to your device calendar.")
+                }
+                item {
+                    MonthlyCalendarCard(
+                        displayedMonth = displayedMonth,
+                        selectedDate = selectedDate,
+                        eventDates = eventsByDate.keys,
+                        onPreviousMonth = { displayedMonth = displayedMonth.minusMonths(1) },
+                        onNextMonth = { displayedMonth = displayedMonth.plusMonths(1) },
+                        onSelectDate = { date ->
+                            selectedDate = if (selectedDate == date) null else date
+                        },
+                        onClearDate = { selectedDate = null }
+                    )
                 }
                 item {
                     val tabs = listOf("Today", "This Week", "Upcoming", "Registered", "Saved")
@@ -230,5 +253,135 @@ private fun FilterChipPill(label: String, selected: Boolean, onClick: () -> Unit
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = OnSurfaceCard)
+    }
+}
+
+@Composable
+private fun MonthlyCalendarCard(
+    displayedMonth: java.time.YearMonth,
+    selectedDate: java.time.LocalDate?,
+    eventDates: Set<java.time.LocalDate>,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onSelectDate: (java.time.LocalDate) -> Unit,
+    onClearDate: () -> Unit
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val monthFormatter = remember {
+        java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.getDefault())
+    }
+    val firstDayOfMonth = displayedMonth.atDay(1)
+    val leadingBlanks = firstDayOfMonth.dayOfWeek.value % 7
+    val daysInMonth = displayedMonth.lengthOfMonth()
+    val totalCells = ((leadingBlanks + daysInMonth + 6) / 7) * 7
+    val weeks = (0 until totalCells).chunked(7)
+
+    OffsetShadowCard(
+        modifier = Modifier.fillMaxWidth().border(2.dp, Outline, shape),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = SurfaceCard)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GreenStageButton(
+                    text = "<",
+                    onClick = onPreviousMonth,
+                    containerColor = Surface,
+                    contentColor = OnSurfaceCard
+                )
+                Text(
+                    text = displayedMonth.format(monthFormatter),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = OnSurfaceCard
+                )
+                GreenStageButton(
+                    text = ">",
+                    onClick = onNextMonth,
+                    containerColor = Surface,
+                    contentColor = OnSurfaceCard
+                )
+            }
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { dayName ->
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = dayName,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = OnSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            weeks.forEach { week ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    week.forEach { cellIndex ->
+                        val dayNumber = cellIndex - leadingBlanks + 1
+                        if (dayNumber !in 1..daysInMonth) {
+                            Box(modifier = Modifier.weight(1f).height(38.dp))
+                        } else {
+                            val date = displayedMonth.atDay(dayNumber)
+                            val hasEvents = date in eventDates
+                            val isSelected = date == selectedDate
+                            val bg = when {
+                                isSelected -> Primary
+                                hasEvents -> SoftYellow
+                                else -> Surface
+                            }
+                            val textColor = if (isSelected) OnPrimary else OnSurfaceCard
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .background(bg, RoundedCornerShape(6.dp))
+                                    .border(
+                                        width = if (isSelected || hasEvents) 2.dp else 1.dp,
+                                        color = Outline,
+                                        shape = RoundedCornerShape(6.dp)
+                                    )
+                                    .clickable { onSelectDate(date) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$dayNumber",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (hasEvents || isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = textColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selectedDate != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Showing events for ${com.greenstage.data.model.EventScheduleHelper.formatPreviewDate(selectedDate)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.TextButton(onClick = onClearDate) {
+                        Text("Show All", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }

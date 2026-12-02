@@ -482,6 +482,12 @@ private fun ModerationTab(state: UniversityAdminUiState.Success, viewModel: Univ
                                     StatusPill(ev.approvalStatus.label, approvalColor(ev.approvalStatus.name))
                                 }
                                 Text("${ev.category} • ${ev.venue}", style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
+                                Text(
+                                    com.greenstage.data.model.EventScheduleHelper.formatScheduleLine(ev),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OnSurfaceCard
+                                )
                                 Text(ev.description, style = MaterialTheme.typography.bodySmall)
 
                                 // Deterministic & AI Credibility Signals

@@ -246,7 +246,7 @@ fun ProfileScreen(
                                                 color = OnSurfaceCard
                                             )
                                             Text(
-                                                text = "${dateFmt.format(java.util.Date(ticket.event.startAt))} • ${ticket.event.venue}",
+                                                text = "${com.greenstage.data.model.EventScheduleHelper.formatScheduleLine(ticket.event)} • ${ticket.event.venue}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = OnSurfaceVariant
                                             )

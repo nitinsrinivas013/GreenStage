@@ -95,6 +95,18 @@ fun EditEventScreen(
                 var tagsText by remember(loaded) { mutableStateOf(loaded.tags.joinToString(", ")) }
                 var capacityText by remember(loaded) { mutableStateOf(loaded.capacity?.toString() ?: "") }
                 var imageUrlText by remember(loaded) { mutableStateOf(loaded.imageUrl ?: "") }
+                var selectedDate by remember(loaded) {
+                    mutableStateOf(com.greenstage.data.model.EventScheduleHelper.extractLocalDate(loaded))
+                }
+                var startTime by remember(loaded) {
+                    mutableStateOf(com.greenstage.data.model.EventScheduleHelper.extractStartTime(loaded))
+                }
+                var endTime by remember(loaded) {
+                    mutableStateOf(com.greenstage.data.model.EventScheduleHelper.extractEndTime(loaded))
+                }
+                val scheduleValidation = remember(selectedDate, startTime, endTime) {
+                    com.greenstage.data.model.EventScheduleHelper.validateSchedule(selectedDate, startTime, endTime)
+                }
                 var isTeamEvent by remember(loaded) { mutableStateOf(loaded.isTeamEvent) }
                 var certsEnabled by remember(loaded) { mutableStateOf(loaded.certificatesEnabled) }
                 var saveError by remember { mutableStateOf<String?>(null) }
@@ -131,6 +143,15 @@ fun EditEventScreen(
                                 }
                             }
                             LabeledInput("Venue", venue, { venue = it }, "Main Auditorium")
+                            com.greenstage.ui.components.EventScheduleSection(
+                                selectedDate = selectedDate,
+                                startTime = startTime,
+                                endTime = endTime,
+                                validation = scheduleValidation,
+                                onDateSelected = { selectedDate = it; saveError = null },
+                                onStartTimeSelected = { startTime = it; saveError = null },
+                                onEndTimeSelected = { endTime = it; saveError = null }
+                            )
                             LabeledInput("Building Name", buildingName, { buildingName = it }, "Academic Block A")
                             LabeledInput("Campus Location", campusLocation, { campusLocation = it }, "Central Courtyard")
                             LabeledInput("Accessibility Info", accessibilityInfo, { accessibilityInfo = it }, "Wheelchair ramp, captions...")
@@ -155,13 +176,24 @@ fun EditEventScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 GreenStageButton(
                                     text = "Save Changes",
+                                    enabled = scheduleValidation.isValid,
                                     onClick = {
+                                        val resolvedStart = scheduleValidation.startMillis ?: loaded.startAt
+                                        val resolvedEnd = scheduleValidation.endMillis ?: loaded.endAt
+                                        val resolvedDate = selectedDate?.let { com.greenstage.data.model.EventScheduleHelper.toEventDateString(it) }
+                                        val resolvedStartStr = startTime?.let { com.greenstage.data.model.EventScheduleHelper.toTime24String(it) }
+                                        val resolvedEndStr = endTime?.let { com.greenstage.data.model.EventScheduleHelper.toTime24String(it) }
                                         scope.launch {
                                             val updated = loaded.copy(
                                                 title = title.trim(),
                                                 description = description.trim(),
                                                 category = category.trim(),
                                                 venue = venue.trim(),
+                                                startAt = resolvedStart,
+                                                endAt = resolvedEnd,
+                                                eventDate = resolvedDate,
+                                                startTime = resolvedStartStr,
+                                                endTime = resolvedEndStr,
                                                 buildingName = buildingName.trim().ifBlank { null },
                                                 campusLocation = campusLocation.trim().ifBlank { null },
                                                 accessibilityInfo = accessibilityInfo.trim().ifBlank { null },

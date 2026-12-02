@@ -128,7 +128,17 @@ private fun EventDescription(event: Event, compact: Boolean, modifier: Modifier 
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)
     ) {
-        CategoryChip(category = event.category)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            CategoryChip(category = event.category)
+            com.greenstage.data.model.EventScheduleHelper.resolveTimingStatus(event)?.let { timing ->
+                val badgeBg = when (timing) {
+                    com.greenstage.data.model.EventTimingStatus.UPCOMING -> com.greenstage.app.ui.theme.PowderBlue
+                    com.greenstage.data.model.EventTimingStatus.ONGOING -> com.greenstage.app.ui.theme.SoftYellow
+                    com.greenstage.data.model.EventTimingStatus.COMPLETED -> com.greenstage.app.ui.theme.Surface
+                }
+                StatusPill(text = timing.label, backgroundColor = badgeBg)
+            }
+        }
         Text(
             text = event.title,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -136,8 +146,7 @@ private fun EventDescription(event: Event, compact: Boolean, modifier: Modifier 
             maxLines = if (compact) 2 else Int.MAX_VALUE,
             overflow = TextOverflow.Ellipsis
         )
-        val dateFormat = SimpleDateFormat("MMM d, yyyy • h:mm a", LocalConfiguration.current.locales[0])
-        val startDateStr = dateFormat.format(Date(event.startAt))
+        val startDateStr = com.greenstage.data.model.EventScheduleHelper.formatScheduleLine(event)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(startDateStr, style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

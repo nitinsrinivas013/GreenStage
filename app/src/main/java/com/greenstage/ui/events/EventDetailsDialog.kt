@@ -197,6 +197,9 @@ fun EventDetailsDialog(
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     CategoryChip(category = event.category)
                                     StatusPill(event.eventType, PowderBlue)
+                                    com.greenstage.data.model.EventScheduleHelper.resolveTimingStatus(event)?.let { timing ->
+                                        StatusPill(timing.label, SoftYellow)
+                                    }
                                     if (event.isCancelled) {
                                         StatusPill("CANCELLED", SoftCoral)
                                     }
@@ -279,20 +282,15 @@ fun EventDetailsDialog(
                                         }
                                     }
                                     HorizontalDivider(thickness = 2.dp, color = OutlineVariant)
-                                    val locale = LocalConfiguration.current.locales[0]
-                                    val dateFormat = SimpleDateFormat("MMM d, yyyy", locale)
-                                    val timeFormat = SimpleDateFormat("h:mm a", locale)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("Starts", style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
-                                            Text(dateFormat.format(Date(event.startAt)), style = MaterialTheme.typography.bodyMedium)
-                                            Text(timeFormat.format(Date(event.startAt)), style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
-                                        }
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("Ends", style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
-                                            Text(dateFormat.format(Date(event.endAt)), style = MaterialTheme.typography.bodyMedium)
-                                            Text(timeFormat.format(Date(event.endAt)), style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
-                                        }
+                                    if (!com.greenstage.data.model.EventScheduleHelper.hasValidSchedule(event)) {
+                                        Text("Schedule not available", style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant)
+                                    } else {
+                                        Text(
+                                            com.greenstage.data.model.EventScheduleHelper.formatScheduleLine(event),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = OnSurfaceCard
+                                        )
                                     }
                                     event.capacity?.let { cap ->
                                         HorizontalDivider(thickness = 1.dp, color = OutlineVariant)
@@ -304,8 +302,10 @@ fun EventDetailsDialog(
                                         )
                                     }
                                     event.registrationDeadline?.let { dl ->
+                                        val locale = LocalConfiguration.current.locales[0]
+                                        val dlFmt = SimpleDateFormat("MMM d, yyyy • h:mm a", locale)
                                         Text(
-                                            "Registration Deadline: ${dateFormat.format(Date(dl))} • ${timeFormat.format(Date(dl))}",
+                                            "Registration Deadline: ${dlFmt.format(Date(dl))}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = OnSurfaceVariant
                                         )

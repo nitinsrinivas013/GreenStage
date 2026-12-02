@@ -202,7 +202,16 @@ class CreateEventViewModel(
                 certificatesEnabled = certificatesEnabled,
                 aiSummary = aiAnalysis?.summary,
                 aiSuggestedCategories = aiAnalysis?.let { listOf(it.suggestedPrimaryCategory) + it.suggestedSecondaryCategories } ?: emptyList(),
-                aiExtractedSkills = aiAnalysis?.extractedSkills ?: emptyList()
+                aiExtractedSkills = aiAnalysis?.extractedSkills ?: emptyList(),
+                eventDate = com.greenstage.data.model.EventScheduleHelper.extractLocalDate(
+                    Event(id = "", title = "", description = "", category = "", venue = "", startAt = startAt, endAt = endAt, imageUrl = null, communityId = "", createdBy = "", createdAt = now, updatedAt = now, isPublished = false)
+                )?.let { com.greenstage.data.model.EventScheduleHelper.toEventDateString(it) },
+                startTime = com.greenstage.data.model.EventScheduleHelper.extractStartTime(
+                    Event(id = "", title = "", description = "", category = "", venue = "", startAt = startAt, endAt = endAt, imageUrl = null, communityId = "", createdBy = "", createdAt = now, updatedAt = now, isPublished = false)
+                )?.let { com.greenstage.data.model.EventScheduleHelper.toTime24String(it) },
+                endTime = com.greenstage.data.model.EventScheduleHelper.extractEndTime(
+                    Event(id = "", title = "", description = "", category = "", venue = "", startAt = startAt, endAt = endAt, imageUrl = null, communityId = "", createdBy = "", createdAt = now, updatedAt = now, isPublished = false)
+                )?.let { com.greenstage.data.model.EventScheduleHelper.toTime24String(it) }
             )
 
             val existing = eventRepository.getOwnedCommunityEvents().getOrDefault(emptyList())

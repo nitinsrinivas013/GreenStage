@@ -159,8 +159,8 @@ object FirestoreMapper {
         val description = getString("description") ?: return null
         val category = getString("category") ?: return null
         val venue = getString("venue") ?: return null
-        val startAt = toEpochMillis("startAt")
-        val endAt = toEpochMillis("endAt")
+        val startAt = toOptionalEpochMillis("startDateTime") ?: toOptionalEpochMillis("startAt") ?: 0L
+        val endAt = toOptionalEpochMillis("endDateTime") ?: toOptionalEpochMillis("endAt") ?: 0L
         val imageUrl = getString("imageUrl")
         val communityId = getString("communityId") ?: return null
         val createdBy = getString("createdBy") ?: return null
@@ -214,7 +214,10 @@ object FirestoreMapper {
             viewCount = getLong("viewCount") ?: 0L,
             confirmedRegistrationCount = getLong("confirmedRegistrationCount") ?: 0L,
             waitlistedRegistrationCount = getLong("waitlistedRegistrationCount") ?: 0L,
-            isCancelled = getBoolean("isCancelled") ?: false
+            isCancelled = getBoolean("isCancelled") ?: false,
+            eventDate = getString("eventDate"),
+            startTime = getString("startTime"),
+            endTime = getString("endTime")
         )
     }
 

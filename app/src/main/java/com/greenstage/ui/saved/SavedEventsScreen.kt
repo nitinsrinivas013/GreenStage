@@ -220,8 +220,7 @@ private fun SavedEventCard(
                 fontWeight = FontWeight.Bold,
                 color = OnSurfaceCard
             )
-            val date = java.text.SimpleDateFormat("MMM d, yyyy • h:mm a", LocalConfiguration.current.locales[0])
-                .format(java.util.Date(event.startAt))
+            val date = com.greenstage.data.model.EventScheduleHelper.formatScheduleLine(event)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(date, style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant)
                 Text(event.venue, style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant)

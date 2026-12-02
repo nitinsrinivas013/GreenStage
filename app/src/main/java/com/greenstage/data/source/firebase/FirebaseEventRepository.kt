@@ -58,6 +58,16 @@ class FirebaseEventRepository(
         val safePublished = allowDirectPublish && event.isPublished &&
             (safeStatus == EventApprovalStatus.PUBLISHED || safeStatus == EventApprovalStatus.APPROVED)
 
+        val derivedDate = event.eventDate ?: com.greenstage.data.model.EventScheduleHelper.extractLocalDate(event)?.let {
+            com.greenstage.data.model.EventScheduleHelper.toEventDateString(it)
+        }
+        val derivedStart = event.startTime ?: com.greenstage.data.model.EventScheduleHelper.extractStartTime(event)?.let {
+            com.greenstage.data.model.EventScheduleHelper.toTime24String(it)
+        }
+        val derivedEnd = event.endTime ?: com.greenstage.data.model.EventScheduleHelper.extractEndTime(event)?.let {
+            com.greenstage.data.model.EventScheduleHelper.toTime24String(it)
+        }
+
         val eventMap = hashMapOf<String, Any?>(
             "title" to event.title.trim(),
             "description" to event.description.trim(),
@@ -65,6 +75,11 @@ class FirebaseEventRepository(
             "venue" to event.venue.trim(),
             "startAt" to event.startAt.toTimestamp(),
             "endAt" to event.endAt.toTimestamp(),
+            "startDateTime" to event.startAt.toTimestamp(),
+            "endDateTime" to event.endAt.toTimestamp(),
+            "eventDate" to derivedDate,
+            "startTime" to derivedStart,
+            "endTime" to derivedEnd,
             "imageUrl" to event.imageUrl,
             "communityId" to event.communityId,
             "createdBy" to event.createdBy,
@@ -155,6 +170,16 @@ class FirebaseEventRepository(
         check(existing.createdBy == uid) { "You do not own this event." }
         check(event.communityId == uid) { "Event community cannot be changed." }
 
+        val derivedDate = event.eventDate ?: com.greenstage.data.model.EventScheduleHelper.extractLocalDate(event)?.let {
+            com.greenstage.data.model.EventScheduleHelper.toEventDateString(it)
+        }
+        val derivedStart = event.startTime ?: com.greenstage.data.model.EventScheduleHelper.extractStartTime(event)?.let {
+            com.greenstage.data.model.EventScheduleHelper.toTime24String(it)
+        }
+        val derivedEnd = event.endTime ?: com.greenstage.data.model.EventScheduleHelper.extractEndTime(event)?.let {
+            com.greenstage.data.model.EventScheduleHelper.toTime24String(it)
+        }
+
         val updates = hashMapOf<String, Any?>(
             "title" to event.title.trim(),
             "description" to event.description.trim(),
@@ -162,6 +187,11 @@ class FirebaseEventRepository(
             "venue" to event.venue.trim(),
             "startAt" to event.startAt.toTimestamp(),
             "endAt" to event.endAt.toTimestamp(),
+            "startDateTime" to event.startAt.toTimestamp(),
+            "endDateTime" to event.endAt.toTimestamp(),
+            "eventDate" to derivedDate,
+            "startTime" to derivedStart,
+            "endTime" to derivedEnd,
             "imageUrl" to event.imageUrl,
             "secondaryCategories" to event.secondaryCategories,
             "tags" to event.tags,

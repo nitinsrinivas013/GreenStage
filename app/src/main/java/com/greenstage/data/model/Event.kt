@@ -52,7 +52,10 @@ data class Event(
     val viewCount: Long = 0L,
     val confirmedRegistrationCount: Long = 0L,
     val waitlistedRegistrationCount: Long = 0L,
-    val isCancelled: Boolean = false
+    val isCancelled: Boolean = false,
+    val eventDate: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null
 ) {
     fun isEffectivelyPublished(): Boolean =
         isPublished && !isCancelled &&

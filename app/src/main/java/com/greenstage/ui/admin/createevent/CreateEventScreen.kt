@@ -87,9 +87,13 @@ fun CreateEventScreen(
     var certificatesEnabled by remember { mutableStateOf(true) }
     var submitForApproval by remember { mutableStateOf(true) }
 
-    val now = System.currentTimeMillis()
-    var startAt by remember { mutableLongStateOf(now + 86_400_000L) }
-    var endAt by remember { mutableLongStateOf(now + 93_600_000L) }
+    val defaultZone = remember { java.time.ZoneId.systemDefault() }
+    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(java.time.LocalDate.now(defaultZone).plusDays(1)) }
+    var startTime by remember { mutableStateOf<java.time.LocalTime?>(java.time.LocalTime.of(14, 0)) }
+    var endTime by remember { mutableStateOf<java.time.LocalTime?>(java.time.LocalTime.of(17, 0)) }
+    val scheduleValidation = remember(selectedDate, startTime, endTime) {
+        com.greenstage.data.model.EventScheduleHelper.validateSchedule(selectedDate, startTime, endTime)
+    }
 
     LaunchedEffect(uiState.isSuccess) {
         if (uiState.isSuccess) {
@@ -292,6 +296,16 @@ fun CreateEventScreen(
                         )
                     }
 
+                    com.greenstage.ui.components.EventScheduleSection(
+                        selectedDate = selectedDate,
+                        startTime = startTime,
+                        endTime = endTime,
+                        validation = scheduleValidation,
+                        onDateSelected = { selectedDate = it; viewModel.clearError() },
+                        onStartTimeSelected = { startTime = it; viewModel.clearError() },
+                        onEndTimeSelected = { endTime = it; viewModel.clearError() }
+                    )
+
                     // Venue & Campus Location
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Venue / Room", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -397,7 +411,10 @@ fun CreateEventScreen(
                         LoadingIndicator(modifier = Modifier.fillMaxWidth())
                     } else {
                         Button(
+                            enabled = scheduleValidation.isValid,
                             onClick = {
+                                val resolvedStart = scheduleValidation.startMillis ?: return@Button
+                                val resolvedEnd = scheduleValidation.endMillis ?: return@Button
                                 viewModel.createEnhancedEvent(
                                     title = title,
                                     description = description,
@@ -413,9 +430,9 @@ fun CreateEventScreen(
                                     campusLocation = campusLocation,
                                     accessibilityInfo = accessibilityInfo,
                                     capacity = capacityText.toIntOrNull(),
-                                    registrationDeadline = startAt - 3_600_000L,
-                                    startAt = startAt,
-                                    endAt = endAt,
+                                    registrationDeadline = resolvedStart - 3_600_000L,
+                                    startAt = resolvedStart,
+                                    endAt = resolvedEnd,
                                     isTeamEvent = isTeamEvent,
                                     minTeamSize = 2,
                                     maxTeamSize = 4,
