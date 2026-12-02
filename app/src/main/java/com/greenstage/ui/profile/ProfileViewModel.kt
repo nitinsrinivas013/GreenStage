@@ -23,6 +23,8 @@ class ProfileViewModel(
     private val _uiState = MutableStateFlow<ProfileUiState>(ProfileUiState.Loading)
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
+    private var registrationsObserverJob: kotlinx.coroutines.Job? = null
+
     init {
         loadProfile()
     }
@@ -48,6 +50,26 @@ class ProfileViewModel(
                         emptyList()
                     }
                     _uiState.value = ProfileUiState.Success(user, tickets)
+
+                    if (
+                        user.accountType == AccountType.STUDENT &&
+                        registrationRepository != null &&
+                        eventRepository != null
+                    ) {
+                        registrationsObserverJob?.cancel()
+                        registrationsObserverJob = viewModelScope.launch {
+                            registrationRepository.observeCurrentUserRegistrations().collect { liveRegs ->
+                                val current = _uiState.value as? ProfileUiState.Success ?: return@collect
+                                val liveTickets = liveRegs.mapNotNull { reg ->
+                                    val cachedEvent = current.registeredTickets
+                                        .firstOrNull { it.event.id == reg.eventId }?.event
+                                        ?: eventRepository.getEvent(reg.eventId).getOrNull()
+                                    cachedEvent?.let { ev -> RegisteredEventTicket(event = ev, registration = reg) }
+                                }.sortedBy { it.event.startAt }
+                                _uiState.value = current.copy(registeredTickets = liveTickets)
+                            }
+                        }
+                    }
                 },
                 onFailure = { error ->
                     _uiState.value = ProfileUiState.Error(

@@ -231,7 +231,7 @@ fun ProfileScreen(
                                     state.registeredTickets.forEach { ticket ->
                                         val isConfirmed = ticket.registration.status == com.greenstage.data.model.RegistrationStatus.CONFIRMED &&
                                             ticket.registration.ticketToken.isNotBlank()
-                                        val attendanceLabel = if (ticket.registration.attended) "CHECKED_IN" else "NOT_CHECKED_IN"
+                                        val attendanceLabel = if (ticket.registration.attended) "PRESENT ✓" else "NOT_CHECKED_IN"
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()

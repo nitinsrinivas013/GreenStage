@@ -38,6 +38,8 @@ class EventViewModel(
     private val _uiState = MutableStateFlow<EventUiState>(EventUiState.Loading)
     val uiState: StateFlow<EventUiState> = _uiState.asStateFlow()
 
+    private var registrationObserverJob: kotlinx.coroutines.Job? = null
+
     fun loadEvent(eventId: String, recordView: Boolean = true) {
         if (_uiState.value !is EventUiState.Success) {
             _uiState.value = EventUiState.Loading
@@ -83,6 +85,20 @@ class EventViewModel(
                 studentCertificate = certDeferred.await(),
                 currentUserId = userDeferred.await()
             )
+
+            registrationObserverJob?.cancel()
+            registrationObserverJob = viewModelScope.launch {
+                registrationRepository.observeRegistrationForEvent(eventId).collect { latestReg ->
+                    val current = _uiState.value as? EventUiState.Success ?: return@collect
+                    if (current.event.id == eventId) {
+                        _uiState.value = current.copy(
+                            studentRegistration = latestReg,
+                            isRegistered = latestReg != null &&
+                                latestReg.status != com.greenstage.data.model.RegistrationStatus.CANCELLED
+                        )
+                    }
+                }
+            }
         }
     }
 

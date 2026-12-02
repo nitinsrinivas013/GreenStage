@@ -3,6 +3,7 @@ package com.greenstage.data.source.firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import com.greenstage.data.model.CheckInResult
 import com.greenstage.data.model.ParticipantInfo
@@ -14,6 +15,9 @@ import com.greenstage.data.source.firebase.FirestoreMapper.toOptionalEpochMillis
 import com.greenstage.data.source.firebase.FirestoreMapper.toRegistration
 import com.greenstage.data.source.firebase.FirestoreMapper.toTimestamp
 import com.greenstage.qr.QrTicketGenerator
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
@@ -238,16 +242,40 @@ class FirebaseRegistrationRepository(
         } else {
             ticketTokenOrPayload.trim().uppercase()
         }
+        if (tokenToMatch.isBlank()) {
+            return@runCatching CheckInResult.InvalidTicket("Invalid or empty QR ticket.")
+        }
 
-        val querySnap = firestore.collectionGroup("registrations")
-            .whereEqualTo("eventId", eventId)
-            .whereEqualTo("communityId", adminUid)
-            .whereEqualTo("ticketToken", tokenToMatch)
-            .get(Source.SERVER)
-            .await()
-
-        val regDoc = querySnap.documents.firstOrNull()
-            ?: return@runCatching CheckInResult.InvalidTicket("Ticket not found for this event.")
+        // Try the 3-field indexed query first; if the 3-field composite index isn't built yet
+        // (FAILED_PRECONDITION) or returns empty due to case differences, fall back to the 2-field
+        // eventId + communityId query and match ticketToken cleanly in memory.
+        val regDoc = try {
+            val fastSnap = firestore.collectionGroup("registrations")
+                .whereEqualTo("eventId", eventId)
+                .whereEqualTo("communityId", adminUid)
+                .whereEqualTo("ticketToken", tokenToMatch)
+                .get(Source.SERVER)
+                .await()
+            fastSnap.documents.firstOrNull()
+        } catch (e: FirebaseFirestoreException) {
+            runCatching {
+                android.util.Log.w("FirebaseRegRepo", "3-field checkIn query fallback code=${e.code}")
+            }
+            if (e.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
+                null
+            } else {
+                throw e
+            }
+        } ?: run {
+            val fallbackSnap = firestore.collectionGroup("registrations")
+                .whereEqualTo("eventId", eventId)
+                .whereEqualTo("communityId", adminUid)
+                .get(Source.SERVER)
+                .await()
+            fallbackSnap.documents.firstOrNull { doc ->
+                (doc.getString("ticketToken") ?: "").equals(tokenToMatch, ignoreCase = true)
+            }
+        } ?: return@runCatching CheckInResult.InvalidTicket("Student is not registered or ticket was not found for this event.")
 
         val regRef = regDoc.reference
         firestore.runTransaction { tx ->
@@ -288,5 +316,56 @@ class FirebaseRegistrationRepository(
         doc.getLong("confirmedRegistrationCount") ?: 0L
     }.recoverCatching { throwable ->
         throw Exception(FirebaseErrorMapper.map(throwable), throwable)
+    }
+
+    override fun observeRegistrationForEvent(eventId: String): Flow<Registration?> = callbackFlow {
+        val uid = firebaseAuth.currentUser?.uid ?: FirebaseAuth.getInstance().currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val listener = firestore.collection("users")
+            .document(uid)
+            .collection("registrations")
+            .document(eventId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    runCatching {
+                        android.util.Log.w("FirebaseRegRepo", "observeRegistrationForEvent error code=${error.code}")
+                    }
+                    return@addSnapshotListener
+                }
+                val reg = snapshot?.takeIf { it.exists() }?.let { doc ->
+                    runCatching { doc.toRegistration(eventId) }.getOrNull()
+                }
+                trySend(reg)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    override fun observeCurrentUserRegistrations(): Flow<List<Registration>> = callbackFlow {
+        val uid = firebaseAuth.currentUser?.uid ?: FirebaseAuth.getInstance().currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val listener = firestore.collection("users")
+            .document(uid)
+            .collection("registrations")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    runCatching {
+                        android.util.Log.w("FirebaseRegRepo", "observeCurrentUserRegistrations error code=${error.code}")
+                    }
+                    return@addSnapshotListener
+                }
+                val list = snapshot?.documents?.mapNotNull { doc ->
+                    runCatching { doc.toRegistration(doc.id) }.getOrNull()
+                }?.sortedByDescending { it.registeredAt } ?: emptyList()
+                trySend(list)
+            }
+        awaitClose { listener.remove() }
     }
 }

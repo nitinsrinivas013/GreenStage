@@ -108,7 +108,8 @@ class CreateEventViewModel(
         minTeamSize: Int,
         maxTeamSize: Int,
         certificatesEnabled: Boolean,
-        submitForApproval: Boolean
+        submitForApproval: Boolean,
+        imageUrl: String? = null
     ) {
         if (title.isBlank() || description.isBlank() || category.isBlank() || venue.isBlank()) {
             _uiState.value = _uiState.value.copy(errorMessage = "All text fields are required.")
@@ -177,7 +178,7 @@ class CreateEventViewModel(
                 venue = venue.trim(),
                 startAt = startAt,
                 endAt = endAt,
-                imageUrl = null,
+                imageUrl = sanitizeEventImageUrl(imageUrl),
                 communityId = community.id,
                 createdBy = community.createdBy,
                 createdAt = now,
@@ -242,6 +243,25 @@ class CreateEventViewModel(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
+    }
+
+    companion object {
+        /**
+         * Accepts only valid public HTTP/HTTPS image URLs and rejects app deep-link / share URLs
+         * (e.g. `greenstage://`) so event banners remain isolated per event.
+         */
+        fun sanitizeEventImageUrl(raw: String?): String? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isBlank()) return null
+            val lower = trimmed.lowercase()
+            if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+                return null
+            }
+            if (lower.contains("greenstage://") || lower.contains("greenstage.app")) {
+                return null
+            }
+            return trimmed
+        }
     }
 
     class Factory(

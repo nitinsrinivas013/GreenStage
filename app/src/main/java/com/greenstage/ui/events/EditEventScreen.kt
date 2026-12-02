@@ -94,6 +94,7 @@ fun EditEventScreen(
                 var accessibilityInfo by remember(loaded) { mutableStateOf(loaded.accessibilityInfo ?: "") }
                 var tagsText by remember(loaded) { mutableStateOf(loaded.tags.joinToString(", ")) }
                 var capacityText by remember(loaded) { mutableStateOf(loaded.capacity?.toString() ?: "") }
+                var imageUrlText by remember(loaded) { mutableStateOf(loaded.imageUrl ?: "") }
                 var isTeamEvent by remember(loaded) { mutableStateOf(loaded.isTeamEvent) }
                 var certsEnabled by remember(loaded) { mutableStateOf(loaded.certificatesEnabled) }
                 var saveError by remember { mutableStateOf<String?>(null) }
@@ -135,6 +136,7 @@ fun EditEventScreen(
                             LabeledInput("Accessibility Info", accessibilityInfo, { accessibilityInfo = it }, "Wheelchair ramp, captions...")
                             LabeledInput("Capacity (optional)", capacityText, { capacityText = it.filter { ch -> ch.isDigit() } }, "e.g. 100")
                             LabeledInput("Tags (comma-separated)", tagsText, { tagsText = it }, "Kotlin, Compose, AI")
+                            LabeledInput("Event Image URL (optional)", imageUrlText, { imageUrlText = it }, "https://example.com/event-banner.jpg")
                             LabeledInput("Description", description, { description = it }, "Event details...", singleLine = false, minLines = 4)
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -164,6 +166,7 @@ fun EditEventScreen(
                                                 campusLocation = campusLocation.trim().ifBlank { null },
                                                 accessibilityInfo = accessibilityInfo.trim().ifBlank { null },
                                                 capacity = capacityText.toIntOrNull(),
+                                                imageUrl = com.greenstage.ui.admin.createevent.CreateEventViewModel.sanitizeEventImageUrl(imageUrlText),
                                                 tags = tagsText.split(",").map { it.trim() }.filter { it.isNotBlank() },
                                                 isTeamEvent = isTeamEvent,
                                                 certificatesEnabled = certsEnabled

@@ -3,6 +3,8 @@ package com.greenstage.data.repository
 import com.greenstage.data.model.CheckInResult
 import com.greenstage.data.model.ParticipantInfo
 import com.greenstage.data.model.Registration
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 interface RegistrationRepository {
 
@@ -41,4 +43,12 @@ interface RegistrationRepository {
     suspend fun getConfirmedRegistrationCountPublic(
         eventId: String
     ): Result<Long>
+
+    fun observeRegistrationForEvent(eventId: String): Flow<Registration?> = flow {
+        emit(getRegistrationForEvent(eventId).getOrNull())
+    }
+
+    fun observeCurrentUserRegistrations(): Flow<List<Registration>> = flow {
+        emit(getCurrentUserRegistrations().getOrDefault(emptyList()))
+    }
 }

@@ -100,6 +100,18 @@ fun QrTicketDetailsScreen(
             null
         }
         isLoading = false
+
+        registrationRepository.observeRegistrationForEvent(eventId).collect { liveReg ->
+            if (liveReg != null) {
+                registration = liveReg
+                qrBitmap = if (liveReg.status == RegistrationStatus.CONFIRMED && liveReg.ticketToken.isNotBlank()) {
+                    val payload = QrTicketGenerator.buildPayload(ev.id, liveReg.ticketToken, uid)
+                    QrTicketGenerator.generateQrBitmap(payload, sizePx = 640)
+                } else {
+                    null
+                }
+            }
+        }
     }
 
     Scaffold(
@@ -174,7 +186,7 @@ fun QrTicketDetailsScreen(
                                 backgroundColor = regColor,
                                 textColor = if (regColor == Primary) OnPrimary else OnSurfaceCard
                             )
-                            val attendanceText = if (reg.attended) "CHECKED_IN" else "NOT_CHECKED_IN"
+                            val attendanceText = if (reg.attended) "PRESENT ✓" else "NOT_CHECKED_IN"
                             val attendanceColor = if (reg.attended) Secondary.copy(alpha = 0.45f) else PowderBlue
                             StatusPill(
                                 text = attendanceText,

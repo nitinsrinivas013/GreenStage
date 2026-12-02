@@ -384,4 +384,193 @@ class DemoPolishAndQrAttendanceTest {
         assertTrue(published.isPublished)
         assertEquals(com.greenstage.data.model.EventApprovalStatus.PUBLISHED, published.approvalStatus)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun qrCheckInValidationAuthorizationAndReactiveStudentSync() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val ds = MockDataSource()
+            val auth = MockAuthRepository(ds)
+            val eventRepo = MockEventRepository(ds, demoMode = true)
+            val regRepo = MockRegistrationRepository(ds)
+            val bookmarkRepo = com.greenstage.data.source.mock.MockBookmarkRepository(ds)
+
+            // Student registers for demo-event-1
+            val student = auth.registerStudent("Sync Student", "sync@uni.edu", "pass1234").getOrThrow()
+            val eventId = "demo-event-1"
+            regRepo.registerForEvent(eventId).getOrThrow()
+            val initialReg = regRepo.getRegistrationForEvent(eventId).getOrThrow()!!
+            val qrPayload = QrTicketGenerator.buildPayload(eventId, initialReg.ticketToken, student.id)
+
+            // Unauthorized student cannot check in attendees
+            assertTrue(regRepo.checkInWithTicket(eventId, qrPayload).isFailure)
+
+            // Another unrelated organiser cannot check in attendees for demo-admin's event
+            auth.logout().getOrThrow()
+            auth.registerCommunityAdmin(
+                name = "Other Org",
+                email = "other-org@uni.edu",
+                password = "password123",
+                communityName = "Other Society",
+                communityDescription = "Other",
+                communityCategory = "Clubs"
+            ).getOrThrow()
+            assertTrue(regRepo.checkInWithTicket(eventId, qrPayload).isFailure)
+
+            // Switch to owning organiser (demo-admin)
+            auth.logout().getOrThrow()
+            auth.login("admin@greenstage.demo", "demo123").getOrThrow()
+
+            // Invalid QR / unregistered token -> InvalidTicket
+            val invalidScan = regRepo.checkInWithTicket(eventId, "NOT-A-VALID-TOKEN").getOrThrow()
+            assertTrue(invalidScan is CheckInResult.InvalidTicket)
+
+            val unregisteredPayload = QrTicketGenerator.buildPayload(eventId, "UNREGISTERED1234", "other-uid")
+            val unregisteredScan = regRepo.checkInWithTicket(eventId, unregisteredPayload).getOrThrow()
+            assertTrue(unregisteredScan is CheckInResult.InvalidTicket)
+
+            // Valid QR check-in marks student present
+            val successScan = regRepo.checkInWithTicket(eventId, qrPayload).getOrThrow()
+            assertTrue(successScan is CheckInResult.Success)
+
+            // Duplicate check-in does not re-increment or overwrite
+            val duplicateScan = regRepo.checkInWithTicket(eventId, qrPayload).getOrThrow()
+            assertTrue(duplicateScan is CheckInResult.AlreadyCheckedIn)
+
+            // Student logs back in and observes registration reactively via EventViewModel
+            auth.logout().getOrThrow()
+            auth.login("sync@uni.edu", "pass1234").getOrThrow()
+            val eventVm = com.greenstage.ui.events.EventViewModel(
+                eventRepository = eventRepo,
+                registrationRepository = regRepo,
+                bookmarkRepository = bookmarkRepo
+            )
+            eventVm.loadEvent(eventId, recordView = false)
+            val uiState = eventVm.uiState.value as com.greenstage.ui.events.EventUiState.Success
+            assertTrue(uiState.studentRegistration?.attended == true)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun eventsRetainDistinctImageUrlsAndRejectAppDeepLinks() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val ds = MockDataSource()
+            val auth = MockAuthRepository(ds)
+            val eventRepo = MockEventRepository(ds, demoMode = true)
+            val commRepo = com.greenstage.data.source.mock.MockCommunityRepository(ds)
+            val userRepo = MockUserRepository(ds)
+
+            auth.login("admin@greenstage.demo", "demo123").getOrThrow()
+            val vm = com.greenstage.ui.admin.createevent.CreateEventViewModel(
+                eventRepository = eventRepo,
+                communityRepository = commRepo,
+                userRepository = userRepo,
+                demoMode = true
+            )
+
+            val now = System.currentTimeMillis()
+            val img1 = "https://images.unsplash.com/photo-1529699211952-734e80c4d42b"
+            val img2 = "https://images.unsplash.com/photo-1517245386807-bb43f82c33c4"
+
+            vm.createEnhancedEvent(
+                title = "Chess Blitz Night",
+                description = "5-minute blitz tournament.",
+                category = "Clubs",
+                secondaryCategories = emptyList(),
+                tags = listOf("chess"),
+                eventType = "Tournament",
+                targetAudience = "All Students",
+                department = "All",
+                eligibleYears = emptyList(),
+                venue = "Lounge",
+                buildingName = null,
+                campusLocation = null,
+                accessibilityInfo = null,
+                capacity = 40,
+                registrationDeadline = null,
+                startAt = now + 86_400_000L,
+                endAt = now + 90_000_000L,
+                isTeamEvent = false,
+                minTeamSize = 1,
+                maxTeamSize = 1,
+                certificatesEnabled = false,
+                submitForApproval = true,
+                imageUrl = img1
+            )
+            vm.createEnhancedEvent(
+                title = "Robotics Showcase",
+                description = "Autonomous rover demo.",
+                category = "Technology",
+                secondaryCategories = emptyList(),
+                tags = listOf("robotics"),
+                eventType = "Demo",
+                targetAudience = "All Students",
+                department = "CSE",
+                eligibleYears = emptyList(),
+                venue = "Lab 2",
+                buildingName = null,
+                campusLocation = null,
+                accessibilityInfo = null,
+                capacity = 60,
+                registrationDeadline = null,
+                startAt = now + 172_800_000L,
+                endAt = now + 176_400_000L,
+                isTeamEvent = false,
+                minTeamSize = 1,
+                maxTeamSize = 1,
+                certificatesEnabled = false,
+                submitForApproval = true,
+                imageUrl = img2
+            )
+            vm.createEnhancedEvent(
+                title = "No Image Event",
+                description = "Uses placeholder when URL is blank or deep link.",
+                category = "Arts",
+                secondaryCategories = emptyList(),
+                tags = emptyList(),
+                eventType = "Seminar",
+                targetAudience = "All Students",
+                department = "Arts",
+                eligibleYears = emptyList(),
+                venue = "Hall 1",
+                buildingName = null,
+                campusLocation = null,
+                accessibilityInfo = null,
+                capacity = 50,
+                registrationDeadline = null,
+                startAt = now + 259_200_000L,
+                endAt = now + 262_800_000L,
+                isTeamEvent = false,
+                minTeamSize = 1,
+                maxTeamSize = 1,
+                certificatesEnabled = false,
+                submitForApproval = true,
+                imageUrl = "greenstage://event/123"
+            )
+
+            val owned = eventRepo.getOwnedCommunityEvents().getOrThrow()
+            val e1 = owned.first { it.title == "Chess Blitz Night" }
+            val e2 = owned.first { it.title == "Robotics Showcase" }
+            val e3 = owned.first { it.title == "No Image Event" }
+
+            assertEquals(img1, e1.imageUrl)
+            assertEquals(img2, e2.imageUrl)
+            assertNull(e3.imageUrl)
+
+            // Editing event 1's image URL does not affect event 2
+            val newImg1 = "https://images.unsplash.com/photo-1586165368502-1bad197a6461"
+            eventRepo.updateEvent(e1.copy(imageUrl = newImg1)).getOrThrow()
+            assertEquals(newImg1, eventRepo.getEvent(e1.id).getOrThrow().imageUrl)
+            assertEquals(img2, eventRepo.getEvent(e2.id).getOrThrow().imageUrl)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }

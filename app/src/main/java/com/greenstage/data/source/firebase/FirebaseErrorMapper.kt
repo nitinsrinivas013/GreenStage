@@ -27,8 +27,13 @@ object FirebaseErrorMapper {
                 "Network failure. Please check your internet connection."
             is FirebaseTooManyRequestsException ->
                 "Too many attempts. Please try again later."
-            is FirebaseFirestoreException ->
-                mapFirestoreErrorCode(throwable.code) ?: "Database error occurred."
+            is FirebaseFirestoreException -> {
+                runCatching {
+                    android.util.Log.e("FirebaseErrorMapper", "Firestore error code=${throwable.code}", throwable)
+                }
+                mapFirestoreErrorCode(throwable.code)
+                    ?: "Database error (${throwable.code.name})."
+            }
             else ->
                 throwable.message?.takeIf { it.isNotBlank() } ?: "An unexpected error occurred."
         }
@@ -58,6 +63,14 @@ object FirebaseErrorMapper {
                 "Requested resource not found."
             FirebaseFirestoreException.Code.ALREADY_EXISTS ->
                 "Resource already exists."
+            FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
+                "Database index or precondition missing (FAILED_PRECONDITION). Deploy Firestore indexes or retry."
+            FirebaseFirestoreException.Code.ABORTED ->
+                "Operation conflicted with another update. Please try again."
+            FirebaseFirestoreException.Code.INVALID_ARGUMENT ->
+                "Invalid request data (INVALID_ARGUMENT)."
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "Request timed out. Please check your connection."
             else -> null
         }
     }

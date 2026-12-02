@@ -53,6 +53,7 @@ import com.greenstage.app.ui.theme.Surface
 import com.greenstage.app.ui.theme.SurfaceCard
 import com.greenstage.data.model.CampusConstants
 import com.greenstage.ui.components.GreenStageButton
+import com.greenstage.ui.components.LabeledInput
 import com.greenstage.ui.components.LoadingIndicator
 import com.greenstage.ui.components.OffsetShadowCard
 import com.greenstage.ui.components.StatusPill
@@ -81,6 +82,7 @@ fun CreateEventScreen(
     var campusLocation by remember { mutableStateOf("") }
     var accessibilityInfo by remember { mutableStateOf("") }
     var capacityText by remember { mutableStateOf("") }
+    var imageUrlText by remember { mutableStateOf("") }
     var isTeamEvent by remember { mutableStateOf(false) }
     var certificatesEnabled by remember { mutableStateOf(true) }
     var submitForApproval by remember { mutableStateOf(true) }
@@ -382,6 +384,13 @@ fun CreateEventScreen(
                         Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     }
 
+                    LabeledInput(
+                        label = "Event Image URL (optional)",
+                        value = imageUrlText,
+                        onValueChange = { imageUrlText = it },
+                        placeholder = "https://example.com/event-banner.jpg"
+                    )
+
                     Spacer(modifier = Modifier.height(4.dp))
 
                     if (uiState.isLoading) {
@@ -411,7 +420,8 @@ fun CreateEventScreen(
                                     minTeamSize = 2,
                                     maxTeamSize = 4,
                                     certificatesEnabled = certificatesEnabled,
-                                    submitForApproval = submitForApproval
+                                    submitForApproval = submitForApproval,
+                                    imageUrl = imageUrlText
                                 )
                             },
                             shape = RoundedCornerShape(6.dp),

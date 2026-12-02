@@ -202,7 +202,7 @@ fun EventDetailsDialog(
                                     }
                                     state.studentRegistration?.let { reg ->
                                         when {
-                                            reg.attended -> StatusPill("ATTENDED ✓", Secondary.copy(alpha = 0.35f))
+                                            reg.attended -> StatusPill("PRESENT ✓", Secondary.copy(alpha = 0.35f))
                                             reg.status == RegistrationStatus.WAITLISTED -> StatusPill("WAITLIST #${reg.waitlistPosition ?: 1}", SoftYellow)
                                             reg.status == RegistrationStatus.CONFIRMED -> StatusPill("TICKET READY", Secondary.copy(alpha = 0.35f))
                                             else -> Unit

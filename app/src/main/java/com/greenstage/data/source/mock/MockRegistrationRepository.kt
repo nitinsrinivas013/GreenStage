@@ -10,11 +10,16 @@ import com.greenstage.data.model.Registration
 import com.greenstage.data.model.RegistrationStatus
 import com.greenstage.data.repository.RegistrationRepository
 import com.greenstage.qr.QrTicketGenerator
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 internal class MockRegistrationRepository(
     private val dataSource: MockDataSource
 ) : RegistrationRepository {
+
+    private val registrationUpdates = MutableStateFlow(0L)
 
     override suspend fun registerForEvent(
         eventId: String
@@ -82,6 +87,7 @@ internal class MockRegistrationRepository(
                     createdAt = now
                 )
             )
+            registrationUpdates.value += 1
         }
     }
 
@@ -139,6 +145,7 @@ internal class MockRegistrationRepository(
                     )
                 }
             }
+            registrationUpdates.value += 1
         }
     }
 
@@ -266,9 +273,28 @@ internal class MockRegistrationRepository(
                 eventId,
                 reg.copy(attended = true, attendedAt = now, checkedInBy = adminId)
             )
+            registrationUpdates.value += 1
             CheckInResult.Success(participantName = studentName, checkedInAt = now)
         }
     }
+
+    override fun observeRegistrationForEvent(eventId: String): Flow<Registration?> =
+        registrationUpdates.map {
+            synchronized(dataSource.lock) {
+                val userId = dataSource.currentUserId ?: return@synchronized null
+                dataSource.registrations[userId]?.get(eventId)
+            }
+        }
+
+    override fun observeCurrentUserRegistrations(): Flow<List<Registration>> =
+        registrationUpdates.map {
+            synchronized(dataSource.lock) {
+                val userId = dataSource.currentUserId ?: return@synchronized emptyList()
+                dataSource.registrations[userId]?.values
+                    ?.sortedByDescending { it.registeredAt }
+                    ?: emptyList()
+            }
+        }
 
     override suspend fun getConfirmedRegistrationCountPublic(eventId: String): Result<Long> = runCatching {
         synchronized(dataSource.lock) {
