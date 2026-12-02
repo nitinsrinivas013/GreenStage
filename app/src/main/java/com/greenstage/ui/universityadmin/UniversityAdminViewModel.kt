@@ -99,7 +99,12 @@ class UniversityAdminViewModel(
                     it.approvalStatus == EventApprovalStatus.APPROVED
             }
             val moderationItems = reviewCandidates.map { ev ->
-                val orgStatus = statusByOrg[ev.createdBy] ?: VerificationStatus.PENDING
+                // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+                val orgStatus = if (com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted(ev.createdBy)) {
+                    VerificationStatus.VERIFIED
+                } else {
+                    statusByOrg[ev.createdBy] ?: VerificationStatus.PENDING
+                }
                 val deterministic = EventLegitimacyValidator.validate(ev, orgStatus, allEvents)
                 val aiMod = aiService.assessModeration(ev, allEvents)
                 ModerationEventItem(ev, deterministic, aiMod)

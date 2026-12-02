@@ -1,5 +1,6 @@
 package com.greenstage.data.source.mock
 
+import com.greenstage.app.BuildConfig
 import com.greenstage.data.model.AccountType
 import com.greenstage.data.model.AppNotification
 import com.greenstage.data.model.Event
@@ -10,7 +11,8 @@ import com.greenstage.data.repository.EventRepository
 import java.util.UUID
 
 internal class MockEventRepository(
-    private val dataSource: MockDataSource
+    private val dataSource: MockDataSource,
+    private val demoMode: Boolean = BuildConfig.DEMO_MODE
 ) : EventRepository {
 
     override suspend fun createEvent(
@@ -210,7 +212,10 @@ internal class MockEventRepository(
             val event = dataSource.events[eventId] ?: error("Event not found.")
             val organiser = dataSource.users[event.createdBy]
 
-            if (status == EventApprovalStatus.APPROVED || status == EventApprovalStatus.PUBLISHED) {
+            // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+            // Outside Demo Mode (and for all non-allowlisted organisers), organisers must be VERIFIED before approval.
+            val allowlistedBypass = com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted(event.createdBy, demoMode)
+            if ((status == EventApprovalStatus.APPROVED || status == EventApprovalStatus.PUBLISHED) && !allowlistedBypass) {
                 check(organiser?.verificationStatus == VerificationStatus.VERIFIED) {
                     "Cannot approve or publish an event from an unverified organiser."
                 }

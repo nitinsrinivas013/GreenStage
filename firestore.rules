@@ -65,9 +65,26 @@ service cloud.firestore {
         && userDoc(request.auth.uid).accountType == 'university_admin';
     }
 
+    // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+    // Allowlist for the college presentation demo organiser UID(s) ONLY.
+    // Replace 'REPLACE_WITH_CHESS_CLUB_ORGANISER_UID' with the exact Firebase Auth UID
+    // of your Chess Club organiser before deploying to `green-stage-app`.
+    function isDemoBypassOrganiser(uid) {
+      return signedIn()
+        && request.auth.uid == uid
+        && uid in [
+          'demo-admin',
+          'kDFd0TSStKQ0EfocWA47WiRcESr2'
+        ];
+    }
+
     function isVerifiedOrganiser(uid) {
       return hasAdminProfile(uid)
-        && userDoc(uid).get('verificationStatus', 'pending') == 'verified';
+        && (
+          userDoc(uid).get('verificationStatus', 'pending') == 'verified'
+          // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+          || isDemoBypassOrganiser(uid)
+        );
     }
 
     function isNotSuspendedOrganiser(uid) {
@@ -488,6 +505,8 @@ service cloud.firestore {
 
       // University Admins may create approved/seeded events directly;
       // Organisers create events as DRAFT or SUBMITTED with isPublished == false.
+      // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE:
+      // Allowlisted demo organiser UID (`isDemoBypassOrganiser`) may create PUBLISHED events directly.
       // Suspended organisers are blocked from creating events.
       allow create: if isUniversityAdmin() || (
         signedIn()
@@ -505,10 +524,20 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp
-        && request.resource.data.isPublished == false
         && request.resource.data.get('confirmedRegistrationCount', 0) == 0
         && request.resource.data.get('waitlistedRegistrationCount', 0) == 0
-        && request.resource.data.get('approvalStatus', 'DRAFT') in ['DRAFT', 'SUBMITTED']
+        && (
+          (
+            request.resource.data.isPublished == false
+            && request.resource.data.get('approvalStatus', 'DRAFT') in ['DRAFT', 'SUBMITTED']
+          )
+          || (
+            // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+            isDemoBypassOrganiser(request.auth.uid)
+            && request.resource.data.isPublished == true
+            && request.resource.data.get('approvalStatus', 'DRAFT') in ['APPROVED', 'PUBLISHED']
+          )
+        )
       );
 
       // (1) University Admin moderation/approval updates (viewCount is non-authoritative and read-only to students)

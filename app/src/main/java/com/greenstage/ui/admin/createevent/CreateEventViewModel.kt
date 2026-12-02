@@ -165,6 +165,8 @@ class CreateEventViewModel(
 
             val now = System.currentTimeMillis()
             val aiAnalysis = _uiState.value.aiAnalysis
+            // Submit as SUBMITTED + isPublished = false so events enter the University Admin
+            // Event Moderation -> Approvals queue before appearing on the student feed.
             val approvalStatus = if (submitForApproval) EventApprovalStatus.SUBMITTED else EventApprovalStatus.DRAFT
 
             val event = Event(
@@ -203,9 +205,17 @@ class CreateEventViewModel(
             )
 
             val existing = eventRepository.getOwnedCommunityEvents().getOrDefault(emptyList())
+            // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+            val effectiveVerificationForValidation = if (
+                com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted(user?.id, demoMode)
+            ) {
+                VerificationStatus.VERIFIED
+            } else {
+                verStatus
+            }
             val legitimacy = EventLegitimacyValidator.validate(
                 event = event,
-                organiserVerificationStatus = verStatus,
+                organiserVerificationStatus = effectiveVerificationForValidation,
                 existingEvents = existing,
                 nowMillis = if (startAt > 1_000_000_000_000L) now else 0L
             )

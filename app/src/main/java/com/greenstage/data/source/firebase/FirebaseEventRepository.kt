@@ -3,6 +3,7 @@ package com.greenstage.data.source.firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.greenstage.app.BuildConfig
 import com.greenstage.data.model.AccountType
 import com.greenstage.data.model.Event
 import com.greenstage.data.model.EventApprovalStatus
@@ -17,7 +18,8 @@ import java.util.UUID
 
 class FirebaseEventRepository(
     private val firebaseAuth: FirebaseAuth,
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val demoMode: Boolean = BuildConfig.DEMO_MODE
 ) : EventRepository {
 
     private fun currentUid(): String {
@@ -42,12 +44,19 @@ class FirebaseEventRepository(
             "Suspended organisers cannot create events."
         }
 
-        // Enforce that client-created events start as DRAFT or SUBMITTED and unpublished
-        val safeStatus = when (event.approvalStatus) {
-            EventApprovalStatus.SUBMITTED -> EventApprovalStatus.SUBMITTED
+        // In normal mode, client-created organiser events start as DRAFT or SUBMITTED and unpublished.
+        // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+        // In Demo Mode, allow ONLY allowlisted demo organiser UIDs (or University Admins) to publish directly on creation.
+        val allowDirectPublish = user.accountType == AccountType.UNIVERSITY_ADMIN ||
+            com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted(uid, demoMode)
+        val safeStatus = when {
+            allowDirectPublish && event.approvalStatus == EventApprovalStatus.PUBLISHED -> EventApprovalStatus.PUBLISHED
+            allowDirectPublish && event.approvalStatus == EventApprovalStatus.APPROVED -> EventApprovalStatus.APPROVED
+            event.approvalStatus == EventApprovalStatus.SUBMITTED -> EventApprovalStatus.SUBMITTED
             else -> EventApprovalStatus.DRAFT
         }
-        val safePublished = false
+        val safePublished = allowDirectPublish && event.isPublished &&
+            (safeStatus == EventApprovalStatus.PUBLISHED || safeStatus == EventApprovalStatus.APPROVED)
 
         val eventMap = hashMapOf<String, Any?>(
             "title" to event.title.trim(),
@@ -200,7 +209,8 @@ class FirebaseEventRepository(
         val existing = doc.toEvent(eventId) ?: error("Event not found.")
         check(existing.createdBy == uid) { "You do not own this event." }
 
-        if (isPublished) {
+        // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+        if (isPublished && !com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted(uid, demoMode)) {
             check(
                 existing.approvalStatus == EventApprovalStatus.APPROVED ||
                     existing.approvalStatus == EventApprovalStatus.PUBLISHED
@@ -282,7 +292,11 @@ class FirebaseEventRepository(
         val docRef = firestore.collection("events").document(eventId)
         val event = docRef.get().await().toEvent(eventId) ?: error("Event not found.")
 
-        if (status == EventApprovalStatus.APPROVED || status == EventApprovalStatus.PUBLISHED) {
+        // TEMPORARY PRESENTATION DEMO BYPASS — REMOVE BEFORE RELEASE
+        // In Demo Mode, allow University Admins to approve/publish submitted events from allowlisted unverified demo organisers.
+        // Outside Demo Mode (and for all non-allowlisted organisers), organisers MUST be VERIFIED before approval or publishing.
+        val allowlistedBypass = com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted(event.createdBy, demoMode)
+        if ((status == EventApprovalStatus.APPROVED || status == EventApprovalStatus.PUBLISHED) && !allowlistedBypass) {
             val organiser = firestore.collection("users").document(event.createdBy).get().await().toUser(event.createdBy)
             check(organiser?.verificationStatus == VerificationStatus.VERIFIED) {
                 "Cannot approve an event from an unverified organiser."

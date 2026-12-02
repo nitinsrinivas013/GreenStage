@@ -15,7 +15,13 @@ import com.greenstage.data.source.mock.MockEventRepository
 import com.greenstage.data.source.mock.MockRegistrationRepository
 import com.greenstage.data.source.mock.MockUserRepository
 import com.greenstage.qr.QrTicketGenerator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -166,5 +172,216 @@ class DemoPolishAndQrAttendanceTest {
         // Check-in must not alter confirmedRegistrationCount
         val confirmedAfter = eventRepo.getEvent(eventId).getOrThrow().confirmedRegistrationCount
         assertEquals(confirmedBefore, confirmedAfter)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun demoModeFiveEventsOrganiserSubmitThenUniversityAdminApproveAndStudentFeed() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val ds = MockDataSource()
+            val auth = MockAuthRepository(ds)
+            val eventRepo = MockEventRepository(ds, demoMode = true)
+            val commRepo = com.greenstage.data.source.mock.MockCommunityRepository(ds)
+            val userRepo = MockUserRepository(ds)
+
+            // Allowlisted demo organiser ("demo-admin") with PENDING verification
+            ds.users["demo-admin"] = ds.users["demo-admin"]!!.copy(
+                verificationStatus = com.greenstage.data.model.VerificationStatus.PENDING
+            )
+            auth.login("admin@greenstage.demo", "demo123").getOrThrow()
+
+            val vm = com.greenstage.ui.admin.createevent.CreateEventViewModel(
+                eventRepository = eventRepo,
+                communityRepository = commRepo,
+                userRepository = userRepo,
+                demoMode = true
+            )
+
+            val now = System.currentTimeMillis()
+            val titles = (1..5).map { idx -> "Chess Demo Event #$idx" }
+            titles.forEachIndexed { idx, title ->
+                vm.createEvent(
+                    title = title,
+                    description = "Campus chess & strategy session #$idx open to all students.",
+                    category = "Clubs",
+                    venue = "Room ${100 + idx}",
+                    startAt = now + (idx + 1) * 86_400_000L,
+                    endAt = now + (idx + 1) * 86_400_000L + 7_200_000L,
+                    isPublished = true
+                )
+                val state = vm.uiState.value
+                assertTrue(state.isSuccess)
+                assertTrue(state.moderationWarnings.none { it.contains("verification is still pending", ignoreCase = true) })
+            }
+
+            // All 5 events are saved as SUBMITTED + isPublished = false so they appear in University Admin Approvals
+            val ownedEvents = eventRepo.getOwnedCommunityEvents().getOrThrow()
+            val createdFive = ownedEvents.filter { it.title in titles }
+            assertEquals(5, createdFive.size)
+            assertTrue(createdFive.all { !it.isPublished && it.approvalStatus == com.greenstage.data.model.EventApprovalStatus.SUBMITTED })
+
+            // Switch to University Admin -> see all 5 in pending review and approve & publish all 5
+            auth.logout().getOrThrow()
+            auth.login("uadmin@greenstage.demo", "demo123").getOrThrow()
+
+            val pendingReview = eventRepo.getPendingReviewEvents().getOrThrow()
+            assertTrue(createdFive.all { ev -> pendingReview.any { it.id == ev.id } })
+
+            createdFive.forEach { ev ->
+                val res = eventRepo.updateApprovalStatus(
+                    eventId = ev.id,
+                    status = com.greenstage.data.model.EventApprovalStatus.APPROVED,
+                    notes = "Approved for live demo",
+                    publishImmediately = true
+                )
+                assertTrue(res.isSuccess)
+            }
+
+            // Student account sees all 5 published events on the student feed
+            auth.logout().getOrThrow()
+            auth.registerStudent("Feed Student", "feed-student@uni.edu", "password123").getOrThrow()
+            val studentFeed = eventRepo.getPublishedEvents().getOrThrow()
+            assertTrue(createdFive.all { ev -> studentFeed.any { it.id == ev.id } })
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun normalModeKeepsPendingOrganiserEventSubmittedAndUnpublished() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val ds = MockDataSource()
+            val auth = MockAuthRepository(ds)
+            val eventRepo = MockEventRepository(ds)
+            val commRepo = com.greenstage.data.source.mock.MockCommunityRepository(ds)
+            val userRepo = MockUserRepository(ds)
+
+            auth.registerCommunityAdmin(
+                name = "Pending Organiser",
+                email = "pending-org2@uni.edu",
+                password = "password123",
+                communityName = "Drama Guild",
+                communityDescription = "Campus theatre club",
+                communityCategory = "Arts"
+            ).getOrThrow()
+
+            // Satisfy strict-mode ID card check so normal-mode verification gate is exercised
+            userRepo.updateIdCardMetadata(
+                status = IdCardStatus.UPLOADED,
+                uploadedAt = 123456L,
+                storageType = "LOCAL_DEVICE",
+                imageReference = "id_card_drama_123.jpg"
+            ).getOrThrow()
+            val fakeIdRepo = object : com.greenstage.data.repository.IdCardImageRepository {
+                override suspend fun saveIdCardFromUri(uid: String, sourceUri: android.net.Uri) = Result.success("ref")
+                override suspend fun loadIdCardBitmap(uid: String, reference: String?): android.graphics.Bitmap? = null
+                override suspend fun hasReadableIdCard(uid: String, reference: String?) = true
+                override suspend fun removeIdCard(uid: String, reference: String?) = Result.success(Unit)
+                override fun resolveLocalFile(uid: String, reference: String?): java.io.File? = null
+            }
+
+            val vm = com.greenstage.ui.admin.createevent.CreateEventViewModel(
+                eventRepository = eventRepo,
+                communityRepository = commRepo,
+                userRepository = userRepo,
+                idCardImageRepository = fakeIdRepo,
+                demoMode = false
+            )
+
+            val now = System.currentTimeMillis()
+            vm.createEvent(
+                title = "Normal Mode Pending Review Event",
+                description = "Campus theatre showcase awaiting university admin approval.",
+                category = "Arts",
+                venue = "Auditorium",
+                startAt = now + 86_400_000L,
+                endAt = now + 90_000_000L,
+                isPublished = true
+            )
+
+            val state = vm.uiState.value
+            assertTrue(state.isSuccess)
+            assertTrue(state.moderationWarnings.any { it.contains("verification is still pending", ignoreCase = true) })
+
+            val owned = eventRepo.getOwnedCommunityEvents().getOrThrow()
+            val created = owned.first { it.title == "Normal Mode Pending Review Event" }
+            assertEquals(false, created.isPublished)
+            assertEquals(com.greenstage.data.model.EventApprovalStatus.SUBMITTED, created.approvalStatus)
+
+            // Student feed does NOT show unpublished submitted event
+            auth.logout().getOrThrow()
+            auth.registerStudent("Feed Student 2", "feed-student2@uni.edu", "password123").getOrThrow()
+            val studentFeed = eventRepo.getPublishedEvents().getOrThrow()
+            assertTrue(studentFeed.none { it.id == created.id })
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun universityAdminCanApproveUnverifiedOrganiserInDemoModeOnlyAndAllowlistIsRestricted() = runBlocking {
+        // Allowlist check
+        assertTrue(com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted("demo-admin", demoMode = true))
+        assertEquals(false, com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted("random-internet-user", demoMode = true))
+        assertEquals(false, com.greenstage.data.policy.DemoBypassConfig.isDemoOrganiserAllowlisted("demo-admin", demoMode = false))
+
+        // Setup allowlisted demo organiser ("demo-admin") in PENDING verification state with a SUBMITTED event
+        val ds = MockDataSource()
+        val auth = MockAuthRepository(ds)
+        ds.users["demo-admin"] = ds.users["demo-admin"]!!.copy(
+            verificationStatus = com.greenstage.data.model.VerificationStatus.PENDING
+        )
+        auth.login("admin@greenstage.demo", "demo123").getOrThrow()
+
+        val now = System.currentTimeMillis()
+        val submittedEvent = com.greenstage.data.model.Event(
+            id = "chess-event-1",
+            title = "Rapid Chess Open",
+            description = "Swiss-system rapid tournament.",
+            category = "Clubs",
+            venue = "Student Lounge",
+            startAt = now + 86_400_000L,
+            endAt = now + 90_000_000L,
+            imageUrl = null,
+            communityId = "demo-admin",
+            createdBy = "demo-admin",
+            createdAt = now,
+            updatedAt = now,
+            isPublished = false,
+            approvalStatus = com.greenstage.data.model.EventApprovalStatus.SUBMITTED
+        )
+        val normalEventRepo = MockEventRepository(ds, demoMode = false)
+        normalEventRepo.createEvent(submittedEvent).getOrThrow()
+
+        // Switch to University Admin
+        auth.logout().getOrThrow()
+        auth.login("uadmin@greenstage.demo", "demo123").getOrThrow()
+
+        // Outside Demo Mode: approving unverified organiser's event MUST fail
+        val strictApproval = normalEventRepo.updateApprovalStatus(
+            eventId = "chess-event-1",
+            status = com.greenstage.data.model.EventApprovalStatus.APPROVED,
+            notes = null,
+            publishImmediately = true
+        )
+        assertTrue(strictApproval.isFailure)
+
+        // In Demo Mode: University Admin can approve & publish it
+        val demoEventRepo = MockEventRepository(ds, demoMode = true)
+        val demoApproval = demoEventRepo.updateApprovalStatus(
+            eventId = "chess-event-1",
+            status = com.greenstage.data.model.EventApprovalStatus.APPROVED,
+            notes = "Demo presentation approval",
+            publishImmediately = true
+        )
+        assertTrue(demoApproval.isSuccess)
+        val published = demoEventRepo.getEvent("chess-event-1").getOrThrow()
+        assertTrue(published.isPublished)
+        assertEquals(com.greenstage.data.model.EventApprovalStatus.PUBLISHED, published.approvalStatus)
     }
 }
